@@ -67,7 +67,7 @@ jobs:
         run: pio run -e m5stack-core2
 
       - name: Merge firmware
-        run: python merge_bin.py --env m5stack-core2
+        run: python merge_bin.py
         
       - name: Stage website firmware
         run: |

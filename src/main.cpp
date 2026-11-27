@@ -26,7 +26,7 @@ static const uint16_t COL_PINK   = 0xF9AD;  // #ff4fd8
 static const uint16_t COL_TEXT   = 0xEF9D;  // #f0e8ff
 static const uint16_t COL_DIM    = 0x8A75;  // #8a7aad
 static const uint16_t COL_GREEN  = 0x4FEB;  // mantis green
-//statis const uint16_t COL_YEL    = 0xFFE0;
+statis const uint16_t COL_YEL    = 0xFFE0;
 static inline uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
   return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
 }
@@ -1922,7 +1922,7 @@ static void poolDraw() {
     Ball &b = g_obj[i];
     if (!b.live) continue;
     canvas.fillCircle((int)b.x + 2, (int)b.y + 2, 6, rgb565(0, 0, 0));
-    uint16_t col = i == 0 ? COL_YEL() : hsv565((float)i * 36.f, 0.7f, 0.75f);
+    uint16_t col = i == 0 ? COL_YEL : hsv565((float)i * 36.f, 0.7f, 0.75f);
     canvas.fillCircle((int)b.x, (int)b.y, 6, col);
     canvas.fillCircle((int)b.x, (int)b.y, 3, COL_TEXT);
     canvas.setTextColor(rgb565(20, 20, 30));
@@ -1936,7 +1936,6 @@ static void poolDraw() {
     canvas.print("SCRATCH!");
   }
 }
-static uint16_t COL_YEL { return rgb565(240, 210, 60); }
 
 static void golfDraw() {
   // walls

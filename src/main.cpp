@@ -26,7 +26,7 @@ static const uint16_t COL_PINK   = 0xF9AD;  // #ff4fd8
 static const uint16_t COL_TEXT   = 0xEF9D;  // #f0e8ff
 static const uint16_t COL_DIM    = 0x8A75;  // #8a7aad
 static const uint16_t COL_GREEN  = 0x4FEB;  // mantis green
-statis const ui t16_t COL_YEL.   = 0xFFE0;
+//statis const uint16_t COL_YEL    = 0xFFE0;
 static inline uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
   return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
 }
@@ -1421,6 +1421,11 @@ static void casinoTargets() {
     }
 }
 
+static uint8_t g_rState = 0;      // 0 idle, 1 spinning
+static float g_rAngle = 0, g_rVel = 0;
+static uint32_t g_rUntil = 0;
+static uint8_t g_rResult = 0;
+
 static void casinoEnter() {
   g_cred = 500; g_bet = 25;
   g_rState = 0; g_rbet = 0;
@@ -1513,10 +1518,7 @@ static void casStay() {
 }
 
 // ---------- roulette ----------
-static uint8_t g_rState = 0;      // 0 idle, 1 spinning
-static float g_rAngle = 0, g_rVel = 0;
-static uint32_t g_rUntil = 0;
-static uint8_t g_rResult = 0;
+
 static const uint8_t RED_NUM[18] = {1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36};
 static bool rouletteIsRed(uint8_t n) {
   for (int i = 0; i < 18; i++) if (RED_NUM[i] == n) return true;
@@ -1934,7 +1936,7 @@ static void poolDraw() {
     canvas.print("SCRATCH!");
   }
 }
-static uint16_t COL_YEL() { return rgb565(240, 210, 60); }
+static uint16_t COL_YEL { return rgb565(240, 210, 60); }
 
 static void golfDraw() {
   // walls

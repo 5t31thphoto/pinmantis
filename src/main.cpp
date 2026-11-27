@@ -26,7 +26,7 @@ static const uint16_t COL_PINK   = 0xF9AD;  // #ff4fd8
 static const uint16_t COL_TEXT   = 0xEF9D;  // #f0e8ff
 static const uint16_t COL_DIM    = 0x8A75;  // #8a7aad
 static const uint16_t COL_GREEN  = 0x4FEB;  // mantis green
-statis const uint16_t COL_YEL    = 0xFFE0;
+static const uint16_t COL_YEL    = 0xFFE0;
 static inline uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
   return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
 }

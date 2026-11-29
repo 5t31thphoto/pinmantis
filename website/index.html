@@ -1,93 +1,245 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Pin Mantis Pinball Web Flasher</title>
-    <style>
-        body {
-            background-color: #121212;
-            color: #ffffff;
-            font-family: Arial, sans-serif;
-            text-align: center;
-            padding-top: 60px;
-            margin: 0;
-        }
-        h1 {
-            color: #00ff00;
-            font-size: 28px;
-            margin-bottom: 10px;
-        }
-        p {
-            color: #cccccc;
-            font-size: 16px;
-            margin-bottom: 25px;
-        }
-        .container {
-            max-width: 500px;
-            margin: 0 auto;
-            padding: 30px;
-            background-color: #1e1e1e;
-            border: 2px solid #5d005d;
-            border-radius: 8px;
-            box-shadow: 0 4px 15px rgba(0, 115, 115, 0.3);
-        }
-        esp-web-install-button {
-            margin-top: 10px;
-            display: block;
-        }
-        button[slot="activate"] {
-            background-color: #007373 !important;
-            color: #ffffff !important;
-            padding: 14px 28px !important;
-            border: none !important;
-            font-size: 16px !important;
-            font-weight: bold !important;
-            cursor: pointer !important;
-            border-radius: 4px !important;
-            transition: background-color 0.2s;
-        }
-        button[slot="activate"]:hover {
-            background-color: #005959 !important;
-        }
-        .download-section {
-            margin-top: 25px;
-            border-top: 1px solid #333333;
-            padding-top: 20px;
-        }
-        .download-btn {
-            color: #00ff00;
-            background-color: transparent;
-            border: 1px dashed #00ff00;
-            padding: 10px 18px;
-            text-decoration: none;
-            font-size: 14px;
-            display: inline-block;
-            border-radius: 4px;
-            transition: background-color 0.2s, color 0.2s;
-        }
-        .download-btn:hover {
-            background-color: rgba(0, 255, 0, 0.1);
-        }
-    </style>
-    <!-- Load ESP Web Tools Web Component -->
-    <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PINMANTIS · BasaltSoftworks</title>
+<meta name="description" content="PINMANTIS: original pinball tables for the M5Stack Core2, by BasaltSoftworks. Install it from your browser.">
+<link rel="icon" href="img/mascot.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" rel="stylesheet">
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+  :root {
+    --bs-bg-base: #121212;
+    --bs-bg-surface: #232323;
+    --bs-text-light: #f0ffff;
+    --bs-accent-neon: #00ff00;
+    --bs-brand-teal: #007373;
+    --bs-brand-plum: #5d005d;
+    --dim: rgba(240, 255, 255, 0.64);
+    --rule: #2e2e2e;
+    --wide: 125%;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bs-bg-base);
+    color: var(--bs-text-light);
+    font-family: "Archivo", system-ui, sans-serif;
+    font-size: 17px;
+    line-height: 1.6;
+  }
+  img { max-width: 100%; display: block; }
+  a { color: #3fb7b7; text-underline-offset: 3px; }
+  a:hover { color: var(--bs-text-light); }
+  :focus-visible { outline: 2px solid var(--bs-accent-neon); outline-offset: 3px; border-radius: 4px; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+  /* top bar */
+  .bar { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+  .maker { display: flex; align-items: center; gap: 12px; color: var(--dim); text-decoration: none; font-size: 15px; }
+  .maker img { width: 18px; image-rendering: pixelated; }
+  .bar nav a { color: var(--dim); text-decoration: none; margin-left: 26px; font-size: 15px; }
+  .bar nav a:hover { color: var(--bs-text-light); }
+
+  /* hero */
+  .hero { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 56px; align-items: center; padding: 48px 0 88px; }
+  .wordmark { width: 100%; max-width: 560px; margin: 0 0 30px -6px; }
+  .lede { font-size: 21px; line-height: 1.5; max-width: 30em; margin: 0 0 34px; }
+  .lede span { color: var(--dim); }
+  .actions { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 24px;
+    border-radius: 8px; font: 700 16px/1 "Archivo", sans-serif; text-decoration: none; cursor: pointer; border: 0;
+  }
+  .btn-primary { background: var(--bs-accent-neon); color: var(--bs-bg-base); }
+  .btn-primary:hover { background: #5cff5c; color: var(--bs-bg-base); }
+  .btn-secondary { background: transparent; color: var(--bs-text-light); box-shadow: inset 0 0 0 1px var(--bs-brand-teal); }
+  .btn-secondary:hover { background: rgba(0, 115, 115, 0.22); color: var(--bs-text-light); }
+  .device { position: relative; margin: 0; }
+  .device::before {
+    content: ""; position: absolute; inset: 6% 4% 2% 8%; z-index: 0;
+    background: radial-gradient(closest-side, rgba(93, 0, 93, 0.85), rgba(93, 0, 93, 0) 100%);
+    filter: blur(8px);
+  }
+  .device img { position: relative; z-index: 1; width: 100%; height: auto; }
+  .device figcaption { position: relative; z-index: 1; color: var(--dim); font-size: 14px; margin-top: 10px; text-align: right; }
+
+  /* sections */
+  section { padding: 84px 0; border-top: 1px solid var(--rule); }
+  h2 {
+    font-stretch: var(--wide); font-weight: 800; font-size: clamp(30px, 4vw, 44px); line-height: 1.05;
+    letter-spacing: -0.01em; margin: 0 0 14px;
+  }
+  .intro { color: var(--dim); max-width: 34em; margin: 0 0 44px; }
+
+  /* table lineup */
+  .lineup { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+  .lineup li {
+    display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) 9rem; gap: 28px; align-items: baseline;
+    padding: 22px 0; border-bottom: 1px solid var(--rule);
+  }
+  .lineup h3 { margin: 0; font-stretch: var(--wide); font-weight: 800; font-size: 19px; letter-spacing: 0.01em; }
+  .lineup p { margin: 0; color: var(--dim); max-width: 38em; }
+  .lineup .state { color: var(--dim); font-size: 15px; text-align: right; }
+  .lineup .live h3 { color: var(--bs-text-light); }
+  .lineup .live .state { color: var(--bs-text-light); }
+  .lineup .live .state::before {
+    content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px;
+    background: var(--bs-accent-neon); box-shadow: 0 0 10px var(--bs-accent-neon); vertical-align: 1px;
+  }
+  .lineup li:not(.live) h3 { color: rgba(240, 255, 255, 0.78); }
+
+  /* screens */
+  .screens { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 24px; margin: 0; }
+  .screens figure { margin: 0; }
+  .screens img { width: 100%; image-rendering: pixelated; border-radius: 4px; background: #000; }
+  .screens figcaption { color: var(--dim); font-size: 15px; margin-top: 12px; }
+
+  /* play */
+  .play { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 56px; margin: 0; }
+  .play div { padding: 22px 0; border-top: 1px solid var(--rule); }
+  .play dt { font-weight: 700; margin-bottom: 4px; }
+  .play dd { margin: 0; color: var(--dim); max-width: 30em; }
+
+  /* install */
+  .install { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
+  .panel { background: var(--bs-bg-surface); border-radius: 12px; padding: 32px; }
+  .panel h3 { margin: 0 0 14px; font-size: 21px; font-weight: 700; }
+  .panel ol { margin: 0 0 26px; padding-left: 22px; color: var(--dim); }
+  .panel ol li { padding-left: 4px; margin-bottom: 6px; }
+  .panel p { color: var(--dim); margin: 0 0 24px; }
+  .cmd {
+    margin: 22px 0 0; padding: 14px 16px; border-radius: 8px; background: var(--bs-bg-base); overflow-x: auto;
+    font: 14px/1.5 ui-monospace, "SFMono-Regular", Menlo, monospace; color: var(--bs-text-light); white-space: pre;
+  }
+  .unsupported { color: var(--dim); font-size: 15px; }
+  esp-web-install-button:not(:defined) [slot="unsupported"],
+  esp-web-install-button:not(:defined) [slot="not-allowed"] { display: none; }
+  .signature {
+    margin-top: 24px; padding: 22px 26px; border-radius: 12px; background: var(--bs-brand-plum);
+    box-shadow: inset 0 0 0 1px var(--bs-accent-neon); display: flex; gap: 20px; align-items: center;
+  }
+  .signature img { width: 36px; image-rendering: pixelated; flex: none; }
+  .signature p { margin: 0; }
+  .signature strong { color: var(--bs-accent-neon); }
+
+  footer { border-top: 1px solid var(--rule); padding: 40px 0 64px; color: var(--dim); font-size: 15px; display: flex; gap: 16px; align-items: center; }
+  footer img { width: 27px; image-rendering: pixelated; }
+
+  @media (max-width: 900px) {
+    .hero { grid-template-columns: 1fr; gap: 40px; padding-top: 24px; }
+    .device { max-width: 420px; }
+    .screens { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .install, .play { grid-template-columns: 1fr; }
+    .lineup li { grid-template-columns: 1fr auto; gap: 6px 20px; }
+    .lineup p { grid-column: 1 / -1; grid-row: 2; }
+    .bar nav { display: none; }
+  }
+</style>
 </head>
 <body>
-    <div class="container">
-        <h1>Pin Mantis Pinball Web Flasher</h1>
-        <p>Connect your M5Stack Core2 via USB to your computer, select the port, and install the latest firmware directly from your browser.</p>
-        
-        <!-- ESP Web Tools Installer Button -->
-        <esp-web-install-button manifest="firmware/manifest.json">
-            <button slot="activate">Install Pin Mantis</button>
-        </esp-web-install-button>
+<div class="wrap">
+  <header class="bar">
+    <a class="maker" href="#top"><img src="img/mascot.png" alt="" width="36" height="64">BasaltSoftworks</a>
+    <nav aria-label="Sections">
+      <a href="#tables">Tables</a>
+      <a href="#screens">Screens</a>
+      <a href="#install">Install</a>
+    </nav>
+  </header>
 
-        <!-- Direct Merged Bin Download Section -->
-        <div class="download-section">
-            <p style="font-size: 14px; color: #aaaaaa; margin-bottom: 12px;">Use it with Mantis Core too</p>
-            <a class="download-btn" href="firmware/firmware-merged.bin" download>Download Merged Binary (.bin)</a>
+  <main id="top">
+    <div class="hero">
+      <div>
+        <img class="wordmark" src="img/wordmark.svg" alt="PINMANTIS" width="570" height="110">
+        <p class="lede">Pinball tables for the M5Stack Core2. <span>Each one is its own machine: pre-rendered 3D playfields, flippers that cradle and catch, and every hit synthesized from the material the ball strikes.</span></p>
+        <div class="actions">
+          <a class="btn btn-primary" href="#install">Install PINMANTIS</a>
+          <a class="btn btn-secondary" href="firmware/firmware-merged.bin" download>Download merged .bin</a>
         </div>
+      </div>
+      <figure class="device">
+        <img src="img/core2-pinmantis.webp" width="938" height="1074" alt="An M5Stack Core2 running the BREAK SHOT pool table, with CALLED POCKET on the score display">
+        <figcaption>BREAK SHOT on the Core2.</figcaption>
+      </figure>
     </div>
+
+    <section id="tables" aria-labelledby="tables-h">
+      <h2 id="tables-h">Eight tables</h2>
+      <p class="intro">Choose a table from the menu. They share a cabinet and nothing else: each has its own layout, rules and sound.</p>
+      <ul class="lineup">
+        <li class="live"><h3>BREAK SHOT</h3><p>Pool on a pinball table. The pinball is the cue ball: break the rack, bank shots off the cushions, and sink balls in real pool pockets.</p><span class="state">Playable now</span></li>
+        <li><h3>PIXEL PREY</h3><p>A classic-arcade table that starts each game as a different arcade game, from invaders to brick breaking.</p><span class="state">In development</span></li>
+        <li><h3>BACK NINE</h3><p>Minigolf that never ends. Every hole is a whole new playfield, built as you reach it.</p><span class="state">In development</span></li>
+        <li><h3>STRIKE LANE</h3><p>Bowling, ten frames. Flip the ball until it rolls off the back of the table into the pins.</p><span class="state">In development</span></li>
+        <li><h3>ROYAL DRAW</h3><p>Video poker. Shoot the card targets to hold, then the scoop to draw.</p><span class="state">In development</span></li>
+        <li><h3>TWENTY-ONE</h3><p>Blackjack, with a ramp that drops the ball into a roulette wheel.</p><span class="state">In development</span></li>
+        <li><h3>LEGEND OF THE MANTIS</h3><p>The overgrown ruins of a lost kingdom, with a stone labyrinth you steer by tilting the device.</p><span class="state">In development</span></li>
+        <li><h3>THE TOWER</h3><p>A wizard's tower that keeps rising. Climb it floor by floor.</p><span class="state">In development</span></li>
+      </ul>
+    </section>
+
+    <section id="screens" aria-labelledby="screens-h">
+      <h2 id="screens-h">Straight off the screen</h2>
+      <p class="intro">Frames from the game engine at the Core2's native 320 × 240, shown at double size.</p>
+      <div class="screens">
+        <figure><img src="img/menu.png" width="640" height="480" alt="The table select menu with the MantisCore mascot"><figcaption>Choosing a table</figcaption></figure>
+        <figure><img src="img/pocketed.png" width="640" height="480" alt="Two balls pocketed in one shot, shown on the score display"><figcaption>Two in one shot doubles the score</figcaption></figure>
+        <figure><img src="img/mid-rack.png" width="640" height="480" alt="The camera leaning in toward the top of the table with twelve balls left"><figcaption>The camera leans in toward the rack</figcaption></figure>
+        <figure><img src="img/bank-shot.png" width="640" height="480" alt="A bank shot award on the score display"><figcaption>A bank shot off the cushion</figcaption></figure>
+      </div>
+    </section>
+
+    <section aria-labelledby="play-h">
+      <h2 id="play-h">How it plays</h2>
+      <p class="intro">Hold the Core2 the normal way, with A, B and C under the screen.</p>
+      <dl class="play">
+        <div><dt>Flippers</dt><dd>Press A for the left flipper and C for the right, or touch the left or right half of the screen.</dd></div>
+        <div><dt>Launch</dt><dd>When the ball sits in the shooter lane, hold B and let go, or drag down on the screen. The longer the pull, the harder the shot.</dd></div>
+        <div><dt>Nudge</dt><dd>Give the device a sharp shake. Nudge too often and the table tilts.</dd></div>
+        <div><dt>Pause</dt><dd>Tap the score display at the top of the screen.</dd></div>
+      </dl>
+    </section>
+
+    <section id="install" aria-labelledby="install-h">
+      <h2 id="install-h">Install</h2>
+      <p class="intro">Built from the main branch on every push.</p>
+      <div class="install">
+        <div class="panel">
+          <h3>From your browser</h3>
+          <ol>
+            <li>Connect the Core2 to your computer with a USB-C cable.</li>
+            <li>Open this page in Chrome or Edge on a desktop.</li>
+            <li>Select Install PINMANTIS and choose the Core2's serial port.</li>
+          </ol>
+          <esp-web-install-button manifest="firmware/manifest.json">
+            <button slot="activate" class="btn btn-primary">Install PINMANTIS</button>
+            <span slot="unsupported" class="unsupported">This browser can't install firmware. Open the page in Chrome or Edge on a desktop computer.</span>
+            <span slot="not-allowed" class="unsupported">Installing needs a secure connection. Open the page over https.</span>
+          </esp-web-install-button>
+        </div>
+        <div class="panel">
+          <h3>Merged binary</h3>
+          <p>Bootloader, partition table and game in one file, written at offset 0x0.</p>
+          <a class="btn btn-secondary" href="firmware/firmware-merged.bin" download>Download firmware-merged.bin</a>
+          <div class="cmd">esptool.py --chip esp32 write_flash 0x0 firmware-merged.bin</div>
+        </div>
+      </div>
+      <div class="signature">
+        <img src="img/mascot.png" alt="" width="36" height="64">
+        <p><strong>Running Mantis Core?</strong> It installs this same merged binary alongside your other apps.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <img src="img/mascot.png" alt="" width="36" height="64">
+    <span>PINMANTIS is made by BasaltSoftworks.</span>
+  </footer>
+</div>
 </body>
 </html>

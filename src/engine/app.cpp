@@ -20,14 +20,14 @@ static const uint16_t B_LAGOON = 0x038E;  // #007373 Deep Lagoon
 static const uint16_t B_PLUM = 0x580B;    // #5D005D Obsidian Plum
 
 const TableInfo TABLES[TABLE_COUNT] = {
-  {"PIXEL PREY", "arcade classics, reborn", false, 0x038E},
+  {"PIXEL PREY", "arcade classics, reborn", true, 0x038E},
   {"BREAK SHOT", "pool on a pinball table", true, 0x038E},
-  {"BACK NINE", "endless minigolf", false, 0x038E},
-  {"STRIKE LANE", "ten-frame bowling", false, 0x038E},
-  {"ROYAL DRAW", "video poker", false, 0x038E},
-  {"TWENTY-ONE", "blackjack + roulette ramp", false, 0x038E},
-  {"LEGEND OF THE MANTIS", "lost cities of the jungle", false, 0x038E},
-  {"THE TOWER", "climb the wizard's tower", false, 0x038E},
+  {"BACK NINE", "endless minigolf", true, 0x038E},
+  {"STRIKE LANE", "ten-frame bowling", true, 0x038E},
+  {"ROYAL DRAW", "video poker", true, 0x038E},
+  {"TWENTY-ONE", "blackjack + roulette ramp", true, 0x038E},
+  {"LEGEND OF THE MANTIS", "lost cities of the jungle", true, 0x038E},
+  {"THE TOWER", "climb the wizard's tower", true, 0x038E},
 };
 
 static void fmtScore(char *buf, size_t n, uint32_t v) {
@@ -99,20 +99,22 @@ void App::ballLost() {
     sound(S_JINGLE_SHORT, 0.8f);
     return;
   }
-  if (ball >= ballsTotal) {
-    scene = SC_OVER;
-    overAt = nowMs;
-    newBest = false;
-    if (tableId >= 0 && score > hi[tableId]) { hi[tableId] = score; newBest = true; }
-    saveAll();
-    sound(S_JINGLE_OVER, 0.9f);
-    overBtn = -1;
-    return;
-  }
+  if (ball >= ballsTotal) { gameOver(); return; }
   ball++;
   char b[24];
   snprintf(b, sizeof(b), "BALL %d", ball);
   message(b, "", 1500, 0);
+}
+
+void App::gameOver() {
+  scene = SC_OVER;
+  overAt = nowMs;
+  newBest = false;
+  if (tableId >= 0 && score > hi[tableId]) { hi[tableId] = score; newBest = true; }
+  saveAll();
+  sound(S_JINGLE_OVER, 0.9f);
+  overBtn = -1;
+  synth.setRoll(0, 0, 0);
 }
 
 void App::handlePhysEvents(uint8_t rollSurface) {
@@ -179,7 +181,10 @@ void App::input(const RawInput &in) {
 
 void App::nudgeDetect(const RawInput &in) {
   if (!in.accelValid) return;
-  if (!accelInit) { lpx = in.ax; lpy = in.ay; lpz = in.az; accelInit = true; return; }
+  if (!accelInit) { lpx = in.ax; lpy = in.ay; lpz = in.az; tiltSX = in.ax; tiltSY = in.ay; accelInit = true; return; }
+  tiltSX += (in.ax - tiltSX) * 0.25f;
+  tiltSY += (in.ay - tiltSY) * 0.25f;
+  pin.tiltX = tiltSX; pin.tiltY = tiltSY; pin.tiltValid = true;
   float hx = in.ax - lpx, hy = in.ay - lpy, hz = in.az - lpz;
   lpx += hx * 0.08f; lpy += hy * 0.08f; lpz += hz * 0.08f;
   float mag = sqrtf(hx * hx + hy * hy + hz * hz * 0.5f);
@@ -262,8 +267,15 @@ void App::playInput(const RawInput &in) {
     if (t.mode == 1) pl = fmaxf(pl, clampf((t.y - t.y0 - 8) / 70.0f, 0, 1));
   }
   static float btnPull = 0;
-  if (in.btnB && g_plungerReady) { btnPull = fminf(1.0f, btnPull + 0.04f); pl = fmaxf(pl, btnPull); }
-  if (!in.btnB && prev.btnB && btnPull > 0) { pin.fire = true; pl = btnPull; btnPull = 0; }
+  bool plungerTable = table ? table->usesPlunger() : true;
+  if (in.btnB && !prev.btnB) pin.action = true;
+  if (plungerTable) {
+    if (in.btnB && g_plungerReady) { btnPull = fminf(1.0f, btnPull + 0.04f); pl = fmaxf(pl, btnPull); }
+    if (!in.btnB && prev.btnB && btnPull > 0) { pin.fire = true; pl = btnPull; btnPull = 0; }
+  } else if (pin.fire) {
+    pin.fire = false;      // drag-down gesture on a no-plunger table = action
+    pin.action = true;
+  }
   if (tiltOn) { L = R = false; }
   pin.left = L; pin.right = R;
   if (!pin.fire) pin.plunger = pl;
@@ -288,7 +300,8 @@ void App::overlayInput(const RawInput &in) {
 
 static const int MENU_TOP = 76, CARD_H = 50, CARD_GAP = 6;
 static const int SET_TOP = MENU_TOP + TABLE_COUNT * (CARD_H + CARD_GAP) + 22;
-static const int MENU_CONTENT = SET_TOP + 3 * 40 + 16;
+static const int SET_ROWS = 4;
+static const int MENU_CONTENT = SET_TOP + SET_ROWS * 40 + 16;
 
 static int menuItemAt(int y, float scroll) {
   int cy = (int)(y + scroll);
@@ -296,7 +309,7 @@ static int menuItemAt(int y, float scroll) {
     int top = MENU_TOP + i * (CARD_H + CARD_GAP);
     if (cy >= top && cy < top + CARD_H) return i;
   }
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < SET_ROWS; i++) {
     int top = SET_TOP + i * 40;
     if (cy >= top && cy < top + 34) return TABLE_COUNT + i;
   }
@@ -331,6 +344,7 @@ void App::menuInput(const RawInput &in) {
         if (s == 0) { settings.vol = (uint8_t)clampi(settings.vol + dir, 0, 10); plat::setVolume((uint8_t)(settings.vol * 25)); }
         if (s == 1) { settings.hap = (uint8_t)clampi(settings.hap + dir, 0, 10); hap.strength = settings.hap / 10.0f; rumble(0.8f); }
         if (s == 2) { settings.flip ^= 1; plat::setScreenFlip(settings.flip != 0); }
+        if (s == 3) settings.fps ^= 1;
         sound(S_UI_MOVE, 1.0f);
         saveAll();
       }
@@ -365,6 +379,7 @@ void App::step(float dt) {
     if (pin.right != prevR) { sound(pin.right ? S_FLIP_UP : S_FLIP_DN, 0.9f); if (pin.right) rumble(0.55f, 1.1f); prevR = pin.right; }
     table->tick(*this, dt, pin);
     pin.fire = false;
+    pin.action = false;
     if (tiltWarn) tiltWarn--;
   } else {
     synth.setRoll(0, 0, 0);
@@ -390,12 +405,14 @@ void App::snapshot(FrameSnap &s) {
   s.tilted = tiltOn;
   s.menuScroll = menuScroll;
   s.menuPress = menuPress;
-  s.vol = settings.vol; s.hap = settings.hap; s.flip = settings.flip != 0;
+  s.vol = settings.vol; s.hap = settings.hap; s.flip = settings.flip != 0; s.fps = settings.fps != 0;
   memcpy(s.hi, hi, sizeof(s.hi));
   s.best = tableId >= 0 ? hi[tableId] : 0;
   s.newBest = newBest;
   s.info[0] = 0;
   s.info2[0] = 0;
+  s.nProps = 0;
+  s.tiltX = pin.tiltX; s.tiltY = pin.tiltY;
   if ((scene == SC_PLAY || scene == SC_PAUSE || scene == SC_OVER) && table) table->fill(*this, s);
 }
 
@@ -468,6 +485,7 @@ void FrameRenderer::composeDmd(const FrameSnap &s) {
     }
     return;
   }
+  if (tableRef && tableRef->dmd(dmd, s, t)) return;
   // idle: big score left, ball/rack status stacked on the right
   fmtScore(buf, sizeof(buf), s.score);
   int sw = dmd.textW(buf, 2);
@@ -482,7 +500,9 @@ void FrameRenderer::composeDmd(const FrameSnap &s) {
 
 void FrameRenderer::begin(const FrameSnap &s, App &app, float dt) {
   t++;
+  if (dt > 0) fpsAvg = fpsAvg <= 0 ? 1.0f / dt : fpsAvg * 0.9f + 0.1f / dt;
   Table *tb = app.table;
+  tableRef = tb;
   bool play = (s.scene == SC_PLAY || s.scene == SC_PAUSE || s.scene == SC_OVER) && tb;
   if (play) {
     if (camTable != s.tableId) {
@@ -493,6 +513,7 @@ void FrameRenderer::begin(const FrameSnap &s, App &app, float dt) {
     if (s.shakeX != 0 || s.shakeY != 0) cam.kick(s.shakeX * 30.0f, s.shakeY * 30.0f);
     if (s.scene == SC_PLAY) cam.update(dt, s.camX, s.camY, s.camHas, s.camVY);
     else cam.build();
+    tb->beginFrame(s, dt);
     // thumbnail for the menu from the real deck
     int id = s.tableId;
     if (id >= 0 && id < TABLE_COUNT && !thumbOk[id] && tb->deck.deck) {
@@ -543,17 +564,24 @@ void FrameRenderer::drawPlay(Surface &sf, const FrameSnap &s, Table &tb) {
   for (int i = 0; i < s.nBalls; i++) drawBallShadow(sf, cam, s.balls[i], tb.look);
   for (int i = 0; i < s.nFlips; i++) drawFlipper(sf, cam, s.flips[i], tb.look);
   drawPlungerRod(sf, cam, s);
-  // balls far-to-near
-  uint8_t order[PHYS_MAX_BALLS + 4];
-  int n = s.nBalls;
-  for (int i = 0; i < n; i++) order[i] = (uint8_t)i;
+  // balls and props together, far-to-near
+  uint8_t order[PHYS_MAX_BALLS + 4 + SNAP_PROPS];
+  float key[PHYS_MAX_BALLS + 4 + SNAP_PROPS];
+  int n = 0;
+  for (int i = 0; i < s.nBalls; i++) { order[n] = (uint8_t)i; key[n++] = s.balls[i].y; }
+  for (int i = 0; i < s.nProps; i++) { order[n] = (uint8_t)(128 + i); key[n++] = s.props[i].y + (s.props[i].type == PR_GLOW ? 1000.0f : 0.0f); }
   for (int i = 1; i < n; i++) {
     uint8_t k = order[i];
+    float kk = key[i];
     int j = i - 1;
-    while (j >= 0 && s.balls[order[j]].y > s.balls[k].y) { order[j + 1] = order[j]; j--; }
-    order[j + 1] = k;
+    while (j >= 0 && key[j] > kk) { order[j + 1] = order[j]; key[j + 1] = key[j]; j--; }
+    order[j + 1] = k; key[j + 1] = kk;
   }
-  for (int i = 0; i < n; i++) drawBall(sf, cam, s.balls[order[i]], tb.look);
+  for (int i = 0; i < n; i++) {
+    if (order[i] >= 128) drawProp(sf, cam, s.props[order[i] - 128]);
+    else drawBall(sf, cam, s.balls[order[i]], tb.look);
+  }
+  tb.drawExtra(sf, s, cam);
 }
 
 static void drawButton(Surface &sf, int y, const char *label, bool primary) {
@@ -612,8 +640,8 @@ void FrameRenderer::drawMenu(Surface &sf, const FrameSnap &s, App &app) {
       gfx::text(sf, F_SMALL, SCR_W - 20, y + 18, "Soon", B_DIM, 2);
     }
   }
-  const char *names[3] = {"Volume", "Haptics", "Screen"};
-  for (int i = 0; i < 3; i++) {
+  const char *names[SET_ROWS] = {"Volume", "Haptics", "Screen", "Frame rate"};
+  for (int i = 0; i < SET_ROWS; i++) {
     int y = SET_TOP + i * 40 + off;
     if (y > sf.y0 + sf.h || y + 34 < sf.y0) continue;
     gfx::roundRect(sf, 8, y, SCR_W - 16, 34, 8, B_STONE);
@@ -623,11 +651,13 @@ void FrameRenderer::drawMenu(Surface &sf, const FrameSnap &s, App &app) {
       gfx::text(sf, F_UI, 150, y + 8, "-", B_ICE, 1);
       for (int k = 0; k < 10; k++) gfx::roundRect(sf, 164 + k * 11, y + 12, 9, 10, 2, k < v ? B_LAGOON : B_STONE2);
       gfx::text(sf, F_UI, 290, y + 8, "+", B_ICE, 1);
-    } else {
+    } else if (i == 2) {
       gfx::text(sf, F_SMALL, SCR_W - 20, y + 10, s.flip ? "Upside down" : "Normal", B_ICE, 2);
+    } else {
+      gfx::text(sf, F_SMALL, SCR_W - 20, y + 10, s.fps ? "Shown" : "Hidden", B_ICE, 2);
     }
   }
-  int y = SET_TOP + 3 * 40 + off;
+  int y = SET_TOP + SET_ROWS * 40 + off;
   gfx::text(sf, F_SMALL, SCR_W / 2, y - 2, "BasaltSoftworks", B_LAGOON, 1);
 }
 
@@ -642,7 +672,7 @@ void FrameRenderer::strip(Surface &sf, const FrameSnap &s, App &app) {
   }
   Table &tb = *app.table;
   drawDmd(sf, dmd, tb.dmdR, tb.dmdG, tb.dmdB);
-  if (sf.y0 + sf.h > DMD_H) drawPlay(sf, s, tb);
+  if (sf.y0 + sf.h > DMD_H && !tb.drawFull(sf, s)) drawPlay(sf, s, tb);
   if (s.scene == SC_PAUSE) {
     gfx::dim(sf, 0, DMD_H, SCR_W, SCR_H - DMD_H, 90);
     gfx::text(sf, F_TITLE, SCR_W / 2, 44, "Paused", B_ICE, 1);
@@ -664,5 +694,11 @@ void FrameRenderer::strip(Surface &sf, const FrameSnap &s, App &app) {
     }
     drawButton(sf, 138, "Play again", true);
     drawButton(sf, 186, "Menu", false);
+  }
+  if (s.fps && sf.y0 + sf.h > DMD_H && sf.y0 <= DMD_H + 2) {
+    char fb[12];
+    snprintf(fb, sizeof(fb), "%d fps", (int)(fpsAvg + 0.5f));
+    gfx::fillA(sf, 2, DMD_H + 2, 46, 15, B_VOID, 170);
+    gfx::text(sf, F_SMALL, 6, DMD_H + 4, fb, B_STRIKE);
   }
 }

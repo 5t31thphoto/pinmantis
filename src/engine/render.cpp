@@ -362,6 +362,31 @@ static void ballAlbedo(const BallDraw &b, float lx, float ly, float lz, float &r
     else { r = c[0]; g = c[1]; bl = c[2]; }
     return;
   }
+  if (b.style == BS_BOWL) {
+    // swirled urethane bowling ball with three finger holes
+    float sw = sinf(lx * 5.0f + sinf(ly * 4.0f + lz * 3.0f) * 2.2f);
+    float k = 0.5f + 0.5f * sw;
+    r = lerpf(0.30f, 0.0f, k); g = lerpf(0.0f, 0.42f, k); bl = lerpf(0.34f, 0.42f, k);
+    if (sqr(lx - 0.18f) + sqr(ly - 0.0f) < 0.012f || sqr(lx + 0.12f) + sqr(ly - 0.14f) < 0.012f ||
+        sqr(lx + 0.12f) + sqr(ly + 0.14f) < 0.012f) {
+      if (lz > 0) { r = g = bl = 0.02f; }
+    }
+    return;
+  }
+  if (b.style == BS_STONE) {
+    float n = sinf(lx * 9.0f) * sinf(ly * 7.0f + lz * 5.0f) + 0.5f * sinf(lz * 13.0f + lx * 3.0f);
+    float v = 0.42f + 0.08f * n;
+    r = v * 1.05f; g = v; bl = v * 0.86f;
+    if (fabsf(lz) < 0.12f && fabsf(sinf(lx * 6.0f + ly * 6.0f)) < 0.25f) { r *= 0.6f; g *= 0.6f; bl *= 0.6f; }
+    gloss = 0.2f;
+    return;
+  }
+  if (b.style == BS_GOLF) {
+    r = 0.95f; g = 0.95f; bl = 0.93f;
+    float d = sinf(lx * 26.0f) * sinf(ly * 26.0f) * sinf(lz * 26.0f);
+    if (d > 0.55f) { r *= 0.86f; g *= 0.86f; bl *= 0.88f; }
+    return;
+  }
   // chrome handled by caller
   r = g = bl = 0.8f;
   gloss = 2.0f;

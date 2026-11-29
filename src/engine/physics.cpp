@@ -9,8 +9,10 @@ static const float DEG = (float)M_PI / 180.0f;
 
 void Physics::reset(int w, int h) {
   worldW = w; worldH = h;
-  nColl = 0; nBalls = 0; nFlip = 0; nEvents = 0;
+  nColl = 0; nBalls = 0; nFlip = 0; nEvents = 0; nGrid = 0;
+  field = nullptr; fieldCtx = nullptr;
   nudgeVX = nudgeVY = 0;
+  flipAccUp = 9500.0f; flipMaxUp = 44.0f;
   // default material table
   mats[M_CUSHION] = {0.78f, 0.10f, 0};
   mats[M_RAIL]    = {0.42f, 0.12f, 0};
@@ -19,6 +21,12 @@ void Physics::reset(int w, int h) {
   mats[M_SLING]   = {0.62f, 0.12f, 330.0f};
   mats[M_GATE]    = {0.15f, 0.05f, 0};
   mats[M_POST]    = {0.74f, 0.18f, 0};
+  mats[M_BUMPER]  = {0.55f, 0.10f, 310.0f};
+  mats[M_TARGET]  = {0.45f, 0.12f, 0};
+  mats[M_STONE]   = {0.36f, 0.14f, 0};
+  mats[M_WOOD]    = {0.48f, 0.12f, 0};
+  mats[M_BRICK]   = {0.66f, 0.06f, 0};   // hard glazed brick: crisp rebound
+  mats[M_SOFT]    = {0.22f, 0.30f, 0};   // soft, absorbs speed
   memset(stamp, 0, sizeof(stamp));
   stampId = 1;
 }
@@ -32,8 +40,19 @@ int Physics::addCollider(const ColliderDef &d) {
   c.invL2 = l2 > 1e-6f ? 1.0f / l2 : 0.0f;
   float l = sqrtf(l2);
   if (l > 1e-6f) { c.nx = c.dy / l; c.ny = -c.dx / l; } else { c.nx = 0; c.ny = -1; }
-  c.mat = d.mat; c.flags = d.flags; c.flash = 0;
+  c.mat = d.mat; c.flags = d.flags; c.tag = d.tag; c.flash = 0;
+  c.cvx = c.cvy = 0;
   return nColl++;
+}
+
+void Physics::setSeg(int i, float ax, float ay, float bx, float by) {
+  Collider &c = coll[i];
+  c.ax = ax; c.ay = ay; c.bx = bx; c.by = by;
+  c.dx = bx - ax; c.dy = by - ay;
+  float l2 = c.dx * c.dx + c.dy * c.dy;
+  c.invL2 = l2 > 1e-6f ? 1.0f / l2 : 0.0f;
+  float l = sqrtf(l2);
+  if (l > 1e-6f) { c.nx = c.dy / l; c.ny = -c.dx / l; }
 }
 
 void Physics::loadColliders(const ColliderDef *defs, int n) {
@@ -45,6 +64,7 @@ void Physics::loadColliders(const ColliderDef *defs, int n) {
 }
 
 void Physics::buildGrid() {
+  nGrid = nColl;
   gw = (worldW + PHYS_CELL - 1) / PHYS_CELL + 1;
   gh = (worldH + PHYS_CELL - 1) / PHYS_CELL + 1;
   int cells = gw * gh;
@@ -61,7 +81,7 @@ void Physics::buildGrid() {
       cellItemsCap = acc;
       cellItems = (uint16_t *)malloc((acc > 0 ? acc : 1) * sizeof(uint16_t));
     }
-    for (int ci = 0; ci < nColl; ci++) {
+    for (int ci = 0; ci < nGrid; ci++) {
       Collider &c = coll[ci];
       float x0 = fminf(c.ax, c.bx) - c.rad - pad, x1 = fmaxf(c.ax, c.bx) + c.rad + pad;
       float y0 = fminf(c.ay, c.by) - c.rad - pad, y1 = fmaxf(c.ay, c.by) + c.rad + pad;
@@ -86,11 +106,11 @@ void Physics::buildGrid() {
 }
 
 int Physics::addFlipper(const FlipperDef &d) {
-  if (nFlip >= 4) return -1;
+  if (nFlip >= 8) return -1;
   Flipper &f = flip[nFlip];
   f.px = d.px; f.py = d.py; f.len = d.len; f.r0 = d.r0; f.r1 = d.r1;
   f.rest = d.restDeg * DEG; f.up = d.upDeg * DEG;
-  f.ang = f.rest; f.omega = 0; f.pressed = false;
+  f.ang = f.rest; f.omega = 0; f.pressed = false; f.disabled = false;
   return nFlip++;
 }
 
@@ -114,11 +134,11 @@ void Physics::emit(uint8_t type, uint8_t mat, int a, int b, int idx, float imp, 
   PhysEvent &e = events[nEvents++];
   e.type = type; e.mat = mat; e.a = (int8_t)a; e.b = (int8_t)b; e.idx = (int16_t)idx;
   e.impulse = imp; e.x = x; e.y = y; e.flipperActive = fa;
+  e.tag = (type == EV_WALL || type == EV_KICK) && idx >= 0 ? coll[idx].tag : 0;
 }
 
 // ---------------- flipper kinematics ----------------
-static void flipperUpdate(Flipper &f, float dt) {
-  const float ACC_UP = 9500.0f, MAX_UP = 44.0f;
+static void flipperUpdate(Flipper &f, float dt, float ACC_UP, float MAX_UP) {
   const float ACC_DN = 3800.0f, MAX_DN = 24.0f;
   float dir = (f.up > f.rest) ? 1.0f : -1.0f;  // sign of motion toward "up"
   if (f.pressed) {
@@ -156,7 +176,7 @@ void Physics::step(float dt) {
 }
 
 void Physics::stepOnce(float dt) {
-  for (int i = 0; i < nFlip; i++) flipperUpdate(flip[i], dt);
+  for (int i = 0; i < nFlip; i++) flipperUpdate(flip[i], dt, flipAccUp, flipMaxUp);
 
   for (int i = 0; i < nBalls; i++) {
     Ball &b = balls[i];
@@ -164,10 +184,16 @@ void Physics::stepOnce(float dt) {
     if (nudgeVX != 0 || nudgeVY != 0) {
       b.vx += nudgeVX; b.vy += nudgeVY; b.sleeping = false;
     }
-    if (b.sleeping) continue;
+    if (b.sleeping || b.frozen) continue;
     if (b.gravity) b.vy += gravity * dt;
+    float fric = 1.0f;
+    if (field) {
+      float fax = 0, fay = 0;
+      field(fieldCtx, b.x, b.y, fax, fay, fric);
+      b.vx += fax * dt; b.vy += fay * dt;
+    }
     float sp = sqrtf(b.vx * b.vx + b.vy * b.vy);
-    float dec = (b.gravity ? rollDecel : rollDecelFree) * dt;
+    float dec = (b.gravity ? rollDecel : rollDecelFree) * fric * dt;
     if (sp > 1e-4f) {
       float ns = sp - dec;
       if (ns < 0) ns = 0;
@@ -180,13 +206,13 @@ void Physics::stepOnce(float dt) {
     b.x += b.vx * dt;
     b.y += b.vy * dt;
     collideStatic(i);
-    for (int f = 0; f < nFlip; f++) collideFlipper(i, f);
+    for (int f = 0; f < nFlip; f++) if (!flip[f].disabled) collideFlipper(i, f);
     integrateSpin(b, dt);
   }
   // sleeping balls still get swept by flippers
   for (int i = 0; i < nBalls; i++) {
     Ball &b = balls[i];
-    if (!b.alive || !b.sleeping) continue;
+    if (!b.alive || !b.sleeping || b.frozen) continue;
     for (int f = 0; f < nFlip; f++) if (flip[f].moving()) collideFlipper(i, f);
   }
   nudgeVX = nudgeVY = 0;
@@ -224,64 +250,76 @@ void Physics::integrateSpin(Ball &b, float dt) {
 
 void Physics::collideStatic(int bi) {
   Ball &b = balls[bi];
-  if (!cellStart) return;
-  int cx0 = clampi((int)floorf((b.x - b.r) / PHYS_CELL), 0, gw - 1);
-  int cx1 = clampi((int)floorf((b.x + b.r) / PHYS_CELL), 0, gw - 1);
-  int cy0 = clampi((int)floorf((b.y - b.r) / PHYS_CELL), 0, gh - 1);
-  int cy1 = clampi((int)floorf((b.y + b.r) / PHYS_CELL), 0, gh - 1);
-  if (++stampId == 0) { memset(stamp, 0, sizeof(stamp)); stampId = 1; }
-  for (int cy = cy0; cy <= cy1; cy++)
-    for (int cx = cx0; cx <= cx1; cx++) {
-      int cell = cy * gw + cx;
-      for (int k = cellStart[cell]; k < cellStart[cell + 1]; k++) {
-        int ci = cellItems[k];
-        if (stamp[ci] == stampId) continue;
-        stamp[ci] = stampId;
-        Collider &c = coll[ci];
-        if (c.flags & F_DISABLED) continue;
-        float t = ((b.x - c.ax) * c.dx + (b.y - c.ay) * c.dy) * c.invL2;
-        t = clampf(t, 0, 1);
-        float qx = c.ax + c.dx * t, qy = c.ay + c.dy * t;
-        float nx = b.x - qx, ny = b.y - qy;
-        float d2 = nx * nx + ny * ny;
-        float rr = b.r + c.rad;
-        if (d2 >= rr * rr) continue;
-        if (c.flags & F_ONEWAY) {
-          float side = (b.x - c.ax) * c.nx + (b.y - c.ay) * c.ny;
-          if (side < 0) continue;
-        }
-        float d = sqrtf(d2);
-        if (d < 1e-4f) { nx = c.nx; ny = c.ny; d = 1; } else { nx /= d; ny /= d; }
-        b.x += nx * (rr - d);
-        b.y += ny * (rr - d);
-        float vn = b.vx * nx + b.vy * ny;
-        if (vn < 0) {
-          const MatProps &m = mats[c.mat];
-          float e = m.e;
-          if (-vn < 35.0f) e = 0;                // settle resting contacts
-          else if (-vn > 900.0f) e *= 0.85f;     // rubber gets deader when hit hard
-          float jn = -(1 + e) * vn;
-          b.vx += jn * nx; b.vy += jn * ny;
-          // tangential friction on real impacts only: a rolling ball in
-          // resting contact must keep rolling along the wall
-          if (-vn > 80.0f) {
-            float tx = -ny, ty = nx;
-            float vt = b.vx * tx + b.vy * ty;
-            float maxF = m.friction * jn;
-            float dv = clampf(-vt, -maxF, maxF) * 0.5f;
-            b.vx += tx * dv; b.vy += ty * dv;
-          }
-          if (m.kick > 0 && -vn > 55.0f) {
-            b.vx += nx * m.kick; b.vy += ny * m.kick;
-            c.flash = 10;
-            emit(EV_KICK, c.mat, bi, -1, ci, m.kick + jn, qx, qy);
-          } else {
-            emit(EV_WALL, c.mat, bi, -1, ci, jn, qx, qy);
-          }
-          b.sleeping = false;
+  if (cellStart && nGrid > 0) {
+    int cx0 = clampi((int)floorf((b.x - b.r) / PHYS_CELL), 0, gw - 1);
+    int cx1 = clampi((int)floorf((b.x + b.r) / PHYS_CELL), 0, gw - 1);
+    int cy0 = clampi((int)floorf((b.y - b.r) / PHYS_CELL), 0, gh - 1);
+    int cy1 = clampi((int)floorf((b.y + b.r) / PHYS_CELL), 0, gh - 1);
+    if (++stampId == 0) { memset(stamp, 0, sizeof(stamp)); stampId = 1; }
+    for (int cy = cy0; cy <= cy1; cy++)
+      for (int cx = cx0; cx <= cx1; cx++) {
+        int cell = cy * gw + cx;
+        for (int k = cellStart[cell]; k < cellStart[cell + 1]; k++) {
+          int ci = cellItems[k];
+          if (stamp[ci] == stampId) continue;
+          stamp[ci] = stampId;
+          collideOne(bi, ci);
         }
       }
+  }
+  for (int ci = nGrid; ci < nColl; ci++) collideOne(bi, ci);  // dynamic colliders
+}
+
+void Physics::collideOne(int bi, int ci) {
+  Ball &b = balls[bi];
+  Collider &c = coll[ci];
+  if (c.flags & F_DISABLED) return;
+  float t = ((b.x - c.ax) * c.dx + (b.y - c.ay) * c.dy) * c.invL2;
+  t = clampf(t, 0, 1);
+  float qx = c.ax + c.dx * t, qy = c.ay + c.dy * t;
+  float nx = b.x - qx, ny = b.y - qy;
+  float d2 = nx * nx + ny * ny;
+  float rr = b.r + c.rad;
+  if (d2 >= rr * rr) return;
+  if (c.flags & F_ONEWAY) {
+    float side = (b.x - c.ax) * c.nx + (b.y - c.ay) * c.ny;
+    if (side < 0) return;
+  }
+  float d = sqrtf(d2);
+  if (d < 1e-4f) { nx = c.nx; ny = c.ny; d = 1; } else { nx /= d; ny /= d; }
+  b.x += nx * (rr - d);
+  b.y += ny * (rr - d);
+  // work in the collider's frame so moving objects carry the ball with them
+  b.vx -= c.cvx; b.vy -= c.cvy;
+  float vn = b.vx * nx + b.vy * ny;
+  if (vn >= 0) { b.vx += c.cvx; b.vy += c.cvy; return; }
+  {
+    const MatProps &m = mats[c.mat];
+    float e = m.e;
+    if (-vn < 35.0f) e = 0;                // settle resting contacts
+    else if (-vn > 900.0f) e *= 0.85f;     // rubber gets deader when hit hard
+    float jn = -(1 + e) * vn;
+    b.vx += jn * nx; b.vy += jn * ny;
+    // tangential friction on real impacts only: a rolling ball in
+    // resting contact must keep rolling along the wall
+    if (-vn > 80.0f) {
+      float tx = -ny, ty = nx;
+      float vt = b.vx * tx + b.vy * ty;
+      float maxF = m.friction * jn;
+      float dv = clampf(-vt, -maxF, maxF) * 0.5f;
+      b.vx += tx * dv; b.vy += ty * dv;
     }
+    float kickMin = c.mat == M_BUMPER ? 12.0f : 55.0f;
+    if (m.kick > 0 && -vn > kickMin) {
+      b.vx += nx * m.kick; b.vy += ny * m.kick;
+      c.flash = 10;
+      emit(EV_KICK, c.mat, bi, -1, ci, m.kick + jn, qx, qy);
+    } else {
+      emit(EV_WALL, c.mat, bi, -1, ci, jn, qx, qy);
+    }
+    b.vx += c.cvx; b.vy += c.cvy;
+    b.sleeping = false;
+  }
 }
 
 void Physics::collideFlipper(int bi, int fi) {
@@ -327,10 +365,10 @@ void Physics::collideFlipper(int bi, int fi) {
 void Physics::collideBalls() {
   for (int i = 0; i < nBalls; i++) {
     Ball &a = balls[i];
-    if (!a.alive || a.z < 0) continue;
+    if (!a.alive || a.frozen || a.z < 0) continue;
     for (int j = i + 1; j < nBalls; j++) {
       Ball &c = balls[j];
-      if (!c.alive || c.z < 0) continue;
+      if (!c.alive || c.frozen || c.z < 0) continue;
       if (a.sleeping && c.sleeping) continue;
       float dx = c.x - a.x, dy = c.y - a.y;
       float rr = a.r + c.r;

@@ -69,6 +69,9 @@ int main(int argc, char **argv) {
   static FrameRenderer fr;
   static FrameSnap snap;
   app.init();
+  { extern int forceVariant; if (getenv("VARIANT")) forceVariant = atoi(getenv("VARIANT")); }
+  int forceTable = getenv("TABLE") ? atoi(getenv("TABLE")) : -1;
+  if (forceTable >= 0) app.debugStart(forceTable);
   std::vector<int16_t> audio;
   static uint16_t fb[SCR_W * SCR_H];
   const double dt = 1.0 / 600.0;
@@ -84,7 +87,10 @@ int main(int argc, char **argv) {
     double t = g_simMs / 1000.0;
     in = RawInput();
     // --- script ---
-    if (t > 0.6 && t < 0.7) { in.n = 1; in.t[0] = {160, 157, true}; }            // tap BREAK SHOT card
+    if (forceTable < 0 && t > 0.6 && t < 0.7) { in.n = 1; in.t[0] = {160, 157, true}; }  // tap BREAK SHOT card
+    // tables without a plunger: press B now and then to drop the ball
+    if (app.scene == SC_PLAY && app.table && !app.table->usesPlunger()) in.btnB = fmod(t, 2.0) < 0.1;
+    if (getenv("TILT")) { in.accelValid = true; in.ax = 0.3f * sinf(t * 0.7f); in.ay = 0.3f * cosf(t * 0.5f); in.az = 1; }
     extern bool g_plungerReady;
     static double readySince = -1, plungeStart = -1;
     if (app.scene == SC_PLAY && g_plungerReady && plungeStart < 0) {
@@ -119,6 +125,18 @@ int main(int argc, char **argv) {
       if (autoFlipR > 0 && in.n < 2) in.t[in.n++] = {280, 170, true};
       autoFlipL--; autoFlipR--;
     }
+    // SHOOT="t,x,y,vx,vy": place the live ball and fire it at time t (physics tests)
+    if (getenv("SHOOT") && app.scene == SC_PLAY) {
+      static bool done = false;
+      if (getenv("SHOOT2") && done && t > 6) { done = false; setenv("SHOOT", getenv("SHOOT2"), 1); unsetenv("SHOOT2"); }
+      float st, sx, sy, svx, svy;
+      if (!done && sscanf(getenv("SHOOT"), "%f,%f,%f,%f,%f", &st, &sx, &sy, &svx, &svy) == 5 && t >= st) {
+        Physics &p = app.phys;
+        for (int i = 0; i < p.nBalls; i++) if (p.balls[i].alive && p.balls[i].gravity) {
+          p.balls[i].frozen = false; p.balls[i].x = sx; p.balls[i].y = sy; p.balls[i].vx = svx; p.balls[i].vy = svy; break; }
+        done = true;
+      }
+    }
     if (step % 2 == 0) app.input(in);
     uint8_t before = app.ball;
     app.step((float)dt);
@@ -134,7 +152,7 @@ int main(int argc, char **argv) {
     // render at 30 fps
     if (step % 20 == 0) {
       app.snapshot(snap);
-      fr.begin(snap, app, 1.0f / 30.0f);
+      fr.begin(snap, app, getenv("RDT") ? (float)atof(getenv("RDT")) : 1.0f / 30.0f);  // RDT: device-like frame time
       for (int y0 = 0; y0 < SCR_H; y0 += 40) {
         Surface sf = {fb + y0 * SCR_W, y0, 40};
         fr.strip(sf, snap, app);

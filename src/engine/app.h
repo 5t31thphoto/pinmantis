@@ -12,6 +12,8 @@ enum Scene : uint8_t { SC_MENU = 0, SC_LOADING, SC_PLAY, SC_PAUSE, SC_OVER };
 
 #define TABLE_COUNT 8
 #define SNAP_GLOWS 16
+#define SNAP_PROPS 72
+#define SNAP_BLOB 1536
 
 struct RawTouch { int16_t x, y; bool down; };
 struct RawInput {
@@ -26,6 +28,9 @@ struct PlayIn {
   bool left = false, right = false;
   float plunger = 0;       // 0..1 pull
   bool fire = false;       // plunger released this tick
+  bool action = false;     // B pressed this tick (or a tap) - tables may use it
+  float tiltX = 0, tiltY = 0;   // smoothed accelerometer, g (screen frame)
+  bool tiltValid = false;
 };
 
 struct GlowDraw { float x, y, r; uint8_t cr, cg, cb, inten; bool ring; };
@@ -43,6 +48,9 @@ struct FrameSnap {
   uint8_t nLamps = 0;
   GlowDraw glows[SNAP_GLOWS];
   uint8_t nGlows = 0;
+  PropDraw props[SNAP_PROPS];
+  uint8_t nProps = 0;
+  uint8_t blob[SNAP_BLOB];   // table-specific render data (written by fill, read by draw)
   float camX = 120, camY = 400, camVY = 0;
   bool camHas = false;
   float plungerX = 0, plungerY = 0, plunger = 0;
@@ -66,7 +74,10 @@ struct FrameSnap {
   int8_t menuPress = -1;
   uint8_t vol = 7, hap = 8;
   bool flip = false;
+  bool fps = false;
   uint32_t hi[TABLE_COUNT];
+  // play input echo for tables that render it (tilt maze)
+  float tiltX = 0, tiltY = 0;
 };
 
 class App;
@@ -80,6 +91,12 @@ class Table {
   virtual void tick(App &app, float dt, const PlayIn &in) = 0;
   virtual void fill(App &app, FrameSnap &s) = 0;
   virtual bool lampInfo(int i, LampDef &out) const { (void)i; (void)out; return false; }
+  // render-thread hooks (read the snapshot only)
+  virtual void beginFrame(const FrameSnap &s, float dt) { (void)s; (void)dt; }
+  virtual bool drawFull(Surface &sf, const FrameSnap &s) { (void)sf; (void)s; return false; }  // minigame views
+  virtual void drawExtra(Surface &sf, const FrameSnap &s, const CameraRig &cam) { (void)sf; (void)s; (void)cam; }
+  virtual bool dmd(Dmd &d, const FrameSnap &s, uint32_t t) { (void)d; (void)s; (void)t; return false; }
+  virtual bool usesPlunger() const { return true; }
   SceneLook look;
   DeckRenderer deck;
   CameraRig camCfg;
@@ -90,7 +107,7 @@ struct Settings {
   uint8_t vol = 7;     // 0..10
   uint8_t hap = 8;     // 0..10
   uint8_t flip = 0;
-  uint8_t pad = 0;
+  uint8_t fps = 0;     // show the frame rate in the corner
 };
 
 class App {
@@ -99,6 +116,7 @@ class App {
   void input(const RawInput &in);   // call whenever fresh input is available
   void step(float dt);              // fixed physics step (1/600 s)
   void snapshot(FrameSnap &s);      // copy visual state (call under the shared lock)
+  void debugStart(int id) { pendingTable = id; scene = SC_LOADING; }
 
   // services for tables
   void sound(uint8_t id, float amp, uint16_t delayMs = 0) { synth.post(id, amp, 0, delayMs); }
@@ -107,6 +125,7 @@ class App {
   void message(const char *a, const char *b, uint16_t ms, uint8_t style = 0);
   void addScore(uint32_t pts) { score += pts; }
   void ballLost();                  // called by the table when the drain eats a ball
+  void gameOver();                  // end the game now (bowling's 10th frame, etc.)
   void handlePhysEvents(uint8_t rollSurface);
   bool tilted() const { return tiltOn; }
   uint32_t now() const { return nowMs; }
@@ -151,6 +170,7 @@ class App {
   uint8_t msgStyle = 0;
   // nudge / tilt
   float lpx = 0, lpy = 0, lpz = 1;
+  float tiltSX = 0, tiltSY = 0;
   bool accelInit = false;
   uint32_t lastNudge = 0, nudgeTimes[4] = {0};
   uint8_t tiltWarn = 0;
@@ -182,6 +202,8 @@ class FrameRenderer {
   Dmd dmd;
   uint32_t t = 0;
   float lastShakeX = 0, lastShakeY = 0;
+  float fpsAvg = 0;
+  Table *tableRef = nullptr;
   uint16_t thumbs[TABLE_COUNT][40 * 40];
   bool thumbOk[TABLE_COUNT] = {false};
 };

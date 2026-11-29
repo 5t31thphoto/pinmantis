@@ -141,7 +141,7 @@ LAMPS = [
 #  BAKE
 # ------------------------------------------------------------------
 def bake_deck():
-    S = 2
+    S = 3
     cv = bake.Canvas(W, H, S)
 
     # ---- floor regions ----
@@ -241,7 +241,7 @@ def bake_deck():
     # lane floor: dark lacquered wood
     lanefloor = lane & ~felt & (cv.X > 200)
     mat[lanefloor & (mat == bake.FELT)] = bake.PAINT
-    rgb = cv.render(h, mat, lights, ambient=0.07, view=(0.0, 0.55, 0.83),
+    rgb = cv.render(h, mat, lights, ambient=0.07, view=(110.0, 470 + 200.0, 230.0),
                     overrides={bake.PAINT: ((40, 22, 16), 0.5, 60, 0, 0.08)},
                     felt_rgb=(14, 96, 66), wood_rgb=(98, 34, 20))
     # apron text

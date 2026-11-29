@@ -70,7 +70,18 @@ struct SceneLook {
   uint16_t flipBody = 0xFFFF, flipRubber = 0x2104, flipEdge = 0xFFFF;
 };
 
-enum BallStyle : uint8_t { BS_CHROME = 0, BS_CUE, BS_POOL };
+enum BallStyle : uint8_t { BS_CHROME = 0, BS_CUE, BS_POOL, BS_STONE, BS_BOWL, BS_GOLF };
+
+// table props: dynamic 3D objects drawn with the balls
+enum PropType : uint8_t { PR_BOX = 1, PR_CARD, PR_PIN, PR_PIX, PR_BLADES, PR_SPIN, PR_RING, PR_POST, PR_GLOW };
+struct PropDraw {
+  uint8_t type, a, b, c;     // type-specific (card: rank, suit, faceUp; pix: sprite, frame)
+  float x, y, z;             // base position (world)
+  float w, h, d, ang;        // size / angle
+  uint16_t col, col2;
+};
+void drawProp(Surface &s, const CameraRig &cam, const PropDraw &p);
+void fillQuad(Surface &s, const float *xs, const float *ys, uint16_t c, int a256 = 256);
 
 struct BallDraw {
   float x, y, z, r;

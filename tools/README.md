@@ -18,6 +18,30 @@ Needs Python 3 with numpy, scipy and Pillow.
 
 This runs the real engine and tables with scripted touches and an autoplay flipper, and writes every frame (PPM) plus `audio.wav`, the synthesized sound for the whole session. `tools/host/stubs/` lets you syntax-check `src/main.cpp` without the ESP32 toolchain.
 
+### Harness switches (environment variables)
+
+- `TABLE=n` picks the table (0 BREAK SHOT … 7 THE TOWER). `VARIANT=n` forces a table variant.
+- `RDT=0.08` renders with a device-like frame time (the Core2 runs well under 30 fps). Use it
+  to catch anything in the renderer that only misbehaves at long frame times.
+- `VARIANT=88 TABLE=2 HOLES=1000` audits BACK NINE: it generates holes and plays them with real
+  physics. Balls dropped all over each course must come home or finish (traps), and real
+  flipper shots (every contact point, incoming speed and tap length) must sink at least once.
+- `VARIANT=88 TABLE=7 FLOORS=600` audits THE TOWER's generated floors for traps.
+- `VARIANT=71 TABLE=7` forces a climb to test the tower's ascend and fall flow.
+
+### Layout rules for generated courses (BACK NINE holes, TOWER floors)
+
+1. Nothing is fixed to the side rails and nothing spans the table. Every obstacle stands free
+   with 18 px of open ground all round it.
+2. Nothing is flat. Bars lean at least 25 degrees, so a ball that lands on one rolls off.
+3. The cup keeps a clear apron. Only a deliberate two-post gate may stand in front of it, and its
+   opening is wider than the ball.
+4. The lower green, the ball's way home to the flippers, stays empty.
+5. There is always a real line from the flippers to every target: straight, through a gate or
+   the windmill, or off a rail. Layouts that fail are redrawn.
+6. Hills, bunker rims and pond edges never beat the table's slope on open ground, so no hollow
+   can hold a ball. Water only costs a stroke, and sand slows the ball but never stops it.
+
 ## Brand
 - `python3 tools/brand/mascotgen.py`: MantisCore mascot (`tools/brand/mascot.png`) -> `src/gen/mascot.h`
 - `python3 tools/brand/wordmark.py`: dot-matrix PINMANTIS wordmark -> `website/img/wordmark.svg`

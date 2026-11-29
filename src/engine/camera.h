@@ -30,7 +30,7 @@ struct CameraRig {
 
   void snapTo(float bx, float by);
   void update(float dt, float bx, float by, bool hasBall, float bvy = 0);
-  void kick(float sx, float sy) { shakeVX += sx; shakeVY += sy; }
+  void kick(float sx, float sy) { shakeVX += sx; shakeVY += sy; if (shakeVX > 400) shakeVX = 400; if (shakeVX < -400) shakeVX = -400; if (shakeVY > 400) shakeVY = 400; if (shakeVY < -400) shakeVY = -400; }
   void build();
   // project world point; returns false if behind camera
   bool project(V3 p, float &sx, float &sy, float &scale) const;

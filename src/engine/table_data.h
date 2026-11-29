@@ -5,7 +5,7 @@
 #define PROGMEM
 #endif
 
-struct ColliderDef { float ax, ay, bx, by, rad; uint8_t mat, flags; };
+struct ColliderDef { float ax, ay, bx, by, rad; uint8_t mat, flags, tag; };
 struct PocketDef { float x, y, r; };
 struct FlipperDef { float px, py, len, r0, r1, restDeg, upDeg; };
 struct LampDef { float x, y, r; uint8_t cr, cg, cb; };

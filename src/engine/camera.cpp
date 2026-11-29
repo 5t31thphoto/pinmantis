@@ -1,4 +1,5 @@
 #include "camera.h"
+#include <math.h>
 
 static void spring(float &x, float &v, float target, float omega, float dt) {
   // critically damped spring
@@ -22,7 +23,10 @@ void CameraRig::snapTo(float bx, float by) {
 }
 
 void CameraRig::update(float dt, float bx, float by, bool hasBall, float bvy) {
+  if (!(dt > 0.0f)) dt = 0.0f;
   if (dt > 0.1f) dt = 0.1f;
+  if (!(fabsf(bx) < 1e4f) || !(fabsf(by) < 1e4f)) { hasBall = false; bx = worldW * 0.5f; by = maxFy; }
+  if (!(fabsf(bvy) < 1e5f)) bvy = 0;
   float off = bx - worldW * 0.5f;
   float tx = worldW * 0.5f + off * leanX;
   // look where the ball is going: a falling ball pulls the view toward the flippers early
@@ -39,12 +43,24 @@ void CameraRig::update(float dt, float bx, float by, bool hasBall, float bvy) {
   // when looking far up the table the player lifts their head a little
   float up01 = 1.0f - clampf((fy - minFy) / (maxFy - minFy + 1e-3f), 0, 1);
   elevOff += (up01 * 0.07f - elevOff) * clampf(dt * 2.5f, 0, 1);
-  // shake: damped oscillator
-  const float k = 900.0f, c = 22.0f;
-  shakeVX += (-k * shakeX - c * shakeVX) * dt;
-  shakeVY += (-k * shakeY - c * shakeVY) * dt;
-  shakeX += shakeVX * dt;
-  shakeY += shakeVY * dt;
+  // shake: damped oscillator, sub-stepped so it stays stable at any frame time
+  // (the device renders at 10-20 fps; one explicit step at that rate diverges)
+  const float k = 900.0f, c = 22.0f, H = 1.0f / 480.0f;
+  for (float rem = dt; rem > 1e-6f; rem -= H) {
+    float h = rem < H ? rem : H;
+    shakeVX += (-k * shakeX - c * shakeVX) * h;
+    shakeVY += (-k * shakeY - c * shakeVY) * h;
+    shakeX += shakeVX * h;
+    shakeY += shakeVY * h;
+  }
+  shakeX = clampf(shakeX, -8.0f, 8.0f);
+  shakeY = clampf(shakeY, -8.0f, 8.0f);
+  // never let a bad value strand the camera off the table
+  if (!(fabsf(fx) < 1e4f) || !(fabsf(fy) < 1e4f) || !(fabsf(vfx) < 1e5f) || !(fabsf(vfy) < 1e5f) ||
+      !(fabsf(shakeVX) < 1e5f) || !(fabsf(shakeVY) < 1e5f) || !(fabsf(yaw) < 1.0f) || !(fabsf(roll) < 1.0f)) {
+    fx = tx; fy = ty; vfx = vfy = 0; yaw = roll = 0; lead = 0;
+    shakeX = shakeY = shakeVX = shakeVY = 0;
+  }
   build();
 }
 

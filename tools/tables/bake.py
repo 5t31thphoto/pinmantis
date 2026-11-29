@@ -12,12 +12,14 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage
 
+import pbr
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 GF = "/usr/share/fonts/truetype/google-fonts"
 
 # materials
 (FELT, CUSHION, WOOD, BRASS, HOLE, CHROME, RUBBER, PLASTIC, PLASTIC_GOLD,
- INSERT, APRON, PEARL, GOLDPRINT, STONE, JADE, PAINT) = range(16)
+ INSERT, APRON, PEARL, GOLDPRINT, STONE, JADE, PAINT, FIELD, PAINTC, RAMP, GLASS) = range(20)
 
 # albedo (sRGB), spec strength, shininess, metallic, env
 MAT = {
@@ -37,6 +39,36 @@ MAT = {
     STONE: ((120, 112, 98), 0.08, 10, 0, 0.0),
     JADE: ((40, 140, 110), 0.6, 60, 0, 0.1),
     PAINT: ((200, 60, 40), 0.3, 30, 0, 0.0),
+    FIELD: ((30, 60, 90), 0.38, 60, 0, 0.06),     # clear-coated playfield paint
+    PAINTC: ((255, 255, 255), 0.38, 60, 0, 0.06),  # per-pixel coloured paint/art
+    RAMP: ((255, 255, 255), 0.85, 90, 0, 0.25),   # tinted clear plastic
+    GLASS: ((255, 255, 255), 0.5, 70, 0, 0.1),    # per-pixel coloured glossy caps
+}
+
+
+# physically based materials: albedo (sRGB or None = per-pixel), metal, rough,
+# clear coat, clear-coat roughness, micro-detail, sheen
+PBR = {
+    FELT: ((14, 96, 66), 0, 0.92, 0, 0.1, "felt", 0.5),
+    CUSHION: ((12, 84, 58), 0, 0.90, 0, 0.1, "felt", 0.5),
+    WOOD: ((98, 34, 20), 0, 0.42, 1, 0.05, "wood", 0),
+    BRASS: ((222, 172, 84), 1, 0.24, 0, 0.1, "brass", 0),
+    HOLE: ((6, 5, 5), 0, 1.0, 0, 0.1, "none", 0),
+    CHROME: ((232, 234, 238), 1, 0.07, 0, 0.1, "metal", 0),
+    RUBBER: ((26, 24, 24), 0, 0.62, 0, 0.1, "rubber", 0.1),
+    PLASTIC: ((232, 218, 188), 0, 0.30, 1, 0.05, "paint", 0),
+    PLASTIC_GOLD: ((214, 164, 72), 1, 0.28, 0, 0.1, "brass", 0),
+    INSERT: (None, 0, 0.18, 1, 0.025, "none", 0),
+    APRON: ((224, 212, 184), 0, 0.48, 1, 0.12, "paint", 0),
+    PEARL: ((242, 238, 226), 0, 0.22, 1, 0.04, "none", 0),
+    GOLDPRINT: ((206, 156, 64), 1, 0.38, 0, 0.1, "brass", 0),
+    STONE: ((120, 112, 98), 0, 0.86, 0, 0.1, "stone", 0),
+    JADE: ((40, 140, 110), 0, 0.28, 1, 0.06, "none", 0),
+    PAINT: ((200, 60, 40), 0, 0.5, 1, 0.08, "paint", 0),
+    FIELD: ((30, 60, 90), 0, 0.55, 1, 0.06, "paint", 0),
+    PAINTC: (None, 0, 0.55, 1, 0.06, "paint", 0),
+    RAMP: (None, 0, 0.06, 1, 0.02, "none", 0),
+    GLASS: (None, 0, 0.20, 1, 0.04, "none", 0),
 }
 
 
@@ -69,6 +101,15 @@ def value_noise(shape, scale, seed):
     return ndimage.map_coordinates(g, [Y, X], order=3, mode="wrap")
 
 
+def value_noise_aniso(shape, sx, sy, seed):
+    """value noise stretched: sx, sy = feature size in px along x and y"""
+    rng = np.random.default_rng(seed)
+    gh, gw = int(shape[0] / sy) + 3, int(shape[1] / sx) + 3
+    g = rng.random((gh, gw)).astype(np.float32)
+    Y, X = np.meshgrid(np.arange(shape[0]) / sy, np.arange(shape[1]) / sx, indexing="ij")
+    return ndimage.map_coordinates(g, [Y, X], order=3, mode="wrap")
+
+
 class Canvas:
     def __init__(self, w, h, s=2):
         self.W, self.H, self.S = w, h, s
@@ -77,6 +118,9 @@ class Canvas:
         xs = (np.arange(w * s) + 0.5) / s
         self.Y, self.X = np.meshgrid(ys, xs, indexing="ij")
         self.insert_col = np.zeros(self.shape + (3,), np.float32)
+        self.pcol = np.zeros(self.shape + (3,), np.float32)   # PAINTC / RAMP / GLASS colours (linear)
+        self.grain = np.zeros(self.shape, np.float32)          # 0..1: wood grain strength (boards run along y)
+        self.grunge = 1.0                                       # global wear/dust amount
         self.env_color = (0.55, 0.45, 0.35)
 
     # ---------- masks ----------
@@ -158,99 +202,32 @@ class Canvas:
     # ---------- render ----------
     def render(self, h, mat, lights, ambient=0.15, view=(0, 0.55, 0.83),
                felt_rgb=None, wood_rgb=None, overrides=None):
-        S = self.S
-        mats = dict(MAT)
+        mats = {}
+        for m, t in PBR.items():
+            alb = None if t[0] is None else np.array(srgb_to_lin(t[0]), np.float32)
+            mats[m] = dict(albedo=alb, metal=t[1], rough=t[2], cc=t[3], ccr=t[4], detail=t[5], sheen=t[6])
+        mats[INSERT].update(src="insert", tint=0.5, lift=0.003)
+        mats[RAMP].update(tint=0.7, lift=0.02)
         if felt_rgb:
-            mats[FELT] = (felt_rgb,) + MAT[FELT][1:]
-            mats[CUSHION] = (tuple(int(c * 0.86) for c in felt_rgb),) + MAT[CUSHION][1:]
+            mats[FELT]["albedo"] = np.array(srgb_to_lin(felt_rgb), np.float32)
+            mats[CUSHION]["albedo"] = np.array(srgb_to_lin(tuple(int(c * 0.86) for c in felt_rgb)), np.float32)
         if wood_rgb:
-            mats[WOOD] = (wood_rgb,) + MAT[WOOD][1:]
-        if overrides:
-            mats.update(overrides)
-
-        gy, gx = np.gradient(h.astype(np.float32))
-        gx *= S
-        gy *= S
-        n = np.stack([-gx, -gy, np.ones_like(h)], -1)
-        n /= np.linalg.norm(n, axis=-1, keepdims=True)
-
-        alb = np.zeros(self.shape + (3,), np.float32)
-        ks = np.zeros(self.shape, np.float32)
-        shin = np.ones(self.shape, np.float32)
-        metal = np.zeros(self.shape, np.float32)
-        env = np.zeros(self.shape, np.float32)
-        for m, (rgb, k, sh, mt, ev) in mats.items():
-            sel = mat == m
-            if not sel.any():
-                continue
-            alb[sel] = srgb_to_lin(rgb)
-            ks[sel] = k
-            shin[sel] = sh
-            metal[sel] = mt
-            env[sel] = ev
-        ins = mat == INSERT
-        alb[ins] = self.insert_col[ins] * 0.42 + 0.004
-
-        # surface texture
-        fine = value_noise(self.shape, 1.3 * S, 1) - 0.5
-        broad = value_noise(self.shape, 40 * S, 2) - 0.5
-        felt = (mat == FELT) | (mat == CUSHION) | (mat == GOLDPRINT)
-        alb[felt] *= (1 + 0.07 * fine[felt] + 0.05 * broad[felt])[:, None]
-        wd = mat == WOOD
-        if wd.any():
-            warp = value_noise(self.shape, 18 * S, 3)
-            horiz = self.Y < 30
-            coord = np.where(horiz, self.Y, self.X)
-            along = np.where(horiz, self.X, self.Y)
-            g = np.sin(coord * 2.7 + warp * 9.0 + np.sin(along * 0.05) * 1.5)
-            g = 0.82 + 0.18 * g + 0.10 * (value_noise(self.shape, 4 * S, 4) - 0.5)
-            alb[wd] *= g[wd][:, None]
-        st = mat == STONE
-        if st.any():
-            sn = value_noise(self.shape, 3 * S, 5) * 0.5 + value_noise(self.shape, 11 * S, 6) * 0.5
-            alb[st] *= (0.72 + 0.5 * sn[st])[:, None]
-
-        # ambient occlusion
-        hb = ndimage.gaussian_filter(h, 3.0 * S)
-        ao = np.clip(1 - 0.16 * np.maximum(hb - h, 0), 0.3, 1)
-        hb2 = ndimage.gaussian_filter(h, 1.0 * S)
-        ao *= np.clip(1 - 0.12 * np.maximum(hb2 - h, 0), 0.5, 1)
-
-        P = np.stack([self.X, self.Y, h], -1)
-        V = np.array(view, np.float32)
-        V /= np.linalg.norm(V)
-        col = alb * (ambient * ao)[..., None]
-        for li in lights:
-            Lv = li.pos[None, None, :] - P
-            dist = np.linalg.norm(Lv, axis=-1)
-            Ld = Lv / dist[..., None]
-            ndl = np.clip((n * Ld).sum(-1), 0, 1)
-            att = li.intensity / (1 + (dist / 260.0) ** 2)
-            if li.cone is not None:
-                att *= np.clip((-Ld * li.cone).sum(-1), 0, 1) ** li.cone_pow
-            sh = self._shadow(h, li)
-            Hh = Ld + V
-            Hh /= np.linalg.norm(Hh, axis=-1, keepdims=True)
-            ndh = np.clip((n * Hh).sum(-1), 0, 1)
-            spec = ks * ndh ** shin * (shin + 8) / 30.0 * (ndl > 0)
-            spec_col = np.where(metal[..., None] > 0.5, alb, 1.0)
-            lc = li.color[None, None, :]
-            col += (alb * ndl[..., None] * (1 - metal[..., None] * 0.6) + spec[..., None] * spec_col * 0.9) \
-                * (att * sh)[..., None] * lc
-        # environment reflection (studio gradient)
-        ndv = np.clip((n * V).sum(-1), 0, 1)
-        Rv = 2 * ndv[..., None] * n - V
-        sky = np.clip(Rv[..., 2], 0, 1) ** 2 * 0.9 + np.clip(-Rv[..., 1], 0, 1) * 0.25
-        fres = env * (0.35 + 0.65 * (1 - ndv) ** 3)
-        envc = np.array(self.env_color, np.float32)[None, None, :]
-        col += np.where(metal[..., None] > 0.5, alb, envc) * (sky * fres)[..., None] * ao[..., None]
-
-        hole = mat == HOLE
-        depth = np.clip(-h / 10.0, 0, 1)
-        col[hole] *= (1 - 0.9 * depth[hole])[:, None]
-
-        col = 1 - np.exp(-col * 1.45)
-        return lin_to_srgb(col).astype(np.float32)
+            mats[WOOD]["albedo"] = np.array(srgb_to_lin(wood_rgb), np.float32)
+        for m, t in (overrides or {}).items():
+            d = mats[m]
+            d["albedo"] = np.array(srgb_to_lin(t[0]), np.float32)
+            if len(t) == 5:   # legacy (rgb, ks, shininess, metal, env)
+                d["metal"] = t[3]
+                d["rough"] = float(np.clip(np.sqrt(2.0 / (t[2] + 2.0)) * 1.6, 0.05, 0.95))
+                if not t[3] and t[1] >= 0.3:
+                    d["cc"], d["ccr"] = 1, 0.06
+            elif len(t) >= 4:
+                d["metal"], d["rough"], d["cc"] = t[1], t[2], t[3]
+        col = pbr.shade(self, h, mat, lights, mats, ambient, view, grunge=self.grunge, env_color=self.env_color)
+        # filmic tone curve (ACES fit), then sRGB
+        x = col * 1.15
+        x = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)
+        return lin_to_srgb(np.clip(x, 0, 1)).astype(np.float32)
 
     def _shadow(self, h, li):
         S = self.S

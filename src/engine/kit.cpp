@@ -130,7 +130,7 @@ void TableKit::releaseScoop(App &app) {
   b.vx = cosf(a) * ed.p0; b.vy = sinf(a) * ed.p0;
   b.x += cosf(a) * 3; b.y += sinf(a) * 3;
   b.z = b.r;
-  app.sound(S_SLING, 0.9f);
+  app.sound(S_KICKOUT, 0.9f);
   app.rumble(0.8f, 1.2f);
   app.shake(0, 0.8f);
   scoopBall = -1;
@@ -226,13 +226,11 @@ void TableKit::tick(App &app, float dt, const PlayIn &in) {
         if (ed.type == EL_DROP && !elDown[el]) {
           elDown[el] = true;
           p.coll[elColl[el]].flags |= F_DISABLED;
-          app.sound(S_RUBBER, 0.7f);
-          app.sound(S_WOOD, 0.5f, 20);
+          app.sound(S_DROP, 0.8f);
         } else if (ed.type == EL_BUMPER) {
-          app.sound(S_SLING, 0.85f);
-          app.rumble(0.7f, 1.0f);
+          app.rumble(0.7f, 1.0f);   // the pop sound comes from the kick event
         } else if (ed.type == EL_STANDUP) {
-          app.sound(S_RUBBER, 0.6f);
+          app.sound(S_TARGET, 0.7f);
         }
         onElem(app, el, e.a, e.impulse);
       }
@@ -273,12 +271,12 @@ void TableKit::tick(App &app, float dt, const PlayIn &in) {
       if (in && !was) {
         if (ed.type == EL_ROLLOVER || ed.type == EL_SENSOR) {
           elFlash[el] = 20;
-          if (ed.type == EL_ROLLOVER) app.sound(S_GATE, 0.5f);
+          if (ed.type == EL_ROLLOVER) app.sound(S_ROLLOVER, 0.6f);
           onElem(app, el, i, sp);
         } else if (ed.type == EL_SPINNER) {
           int spins = 1 + (int)(sp / 160.0f);
           spinRate[el] = sp * 0.06f;
-          for (int k = 0; k < spins && k < 8; k++) app.sound(S_GATE, 0.45f, (uint16_t)(k * 45));
+          app.sound(S_SPIN, 0.5f + fminf(sp / 2400.0f, 0.4f), (uint8_t)(spins * 2 < 12 ? spins * 2 : 12));
           onSpin(app, el, spins);
         } else if (ed.type == EL_SCOOP) {
           if (scoopBall < 0 && now >= scoopAt && sp < 1100) {
@@ -328,13 +326,16 @@ void TableKit::tick(App &app, float dt, const PlayIn &in) {
     if (rd.t >= 1.0f) {
       b.frozen = false; b.z = b.r;
       b.vx = rp.exitVx; b.vy = rp.exitVy;
-      app.sound(S_METAL, 0.7f);
+      app.sound(S_METAL, 0.45f);
+      app.sound(S_WOOD, 0.6f, 35);   // off the end of the wire, onto the playfield
       int el = rd.elem;
       rides[k] = rides[--nRides];
       k--;
       onRamp(app, el, rd.ball, true);
     }
   }
+  // a ball on a wire ramp: rolling along the wire
+  if (nRides > 0) app.synth.setRoll(850.0f, 0, 2);
   // spinner decay
   for (int el = 0; el < def->nElem && el < KIT_MAX_ELEM; el++) {
     spinPhase[el] += spinRate[el] * dt;
@@ -357,7 +358,7 @@ void TableKit::tick(App &app, float dt, const PlayIn &in) {
       // off whatever ledge it found: a firm sideways kick, a little up
       b.vx = (b.x < def->W * 0.5f ? 1 : -1) * 320.0f;
       b.vy = -180.0f;
-      app.sound(S_SLING, 0.6f);
+      app.sound(S_KICKOUT, 0.6f);
       app.rumble(0.5f);
     }
   }

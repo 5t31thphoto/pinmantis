@@ -164,7 +164,7 @@ void App::handlePhysEvents(uint8_t rollSurface) {
         break;
       }
       case EV_KICK:
-        sound(S_SLING, 0.9f); posted++;
+        sound(e.mat == M_BUMPER ? S_POP : S_SLING, 0.9f); posted++;
         rumble(0.85f, 1.2f);
         shake(0, 1.0f);
         break;

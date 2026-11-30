@@ -37,7 +37,7 @@ class TwentyOneTable : public TableKit {
   const char *name() const override { return "TWENTY-ONE"; }
 
   void setup(App &app) override {
-    app.synth.setTable(TV_CASINO);
+    app.synth.setTable(TV_CARDROOM);
     look.nLights = 3;
     look.lights[0] = {v3(108, 150, 170), 1.0f, 0.88f, 0.7f, 1.0f};
     look.lights[1] = {v3(108, 300, 170), 1.0f, 0.85f, 0.7f, 0.75f};

@@ -50,3 +50,10 @@ This runs the real engine and tables with scripted touches and an autoplay flipp
 ## Brand
 - `python3 tools/brand/mascotgen.py`: MantisCore mascot (`tools/brand/mascot.png`) -> `src/gen/mascot.h`
 - `python3 tools/brand/wordmark.py`: dot-matrix PINMANTIS wordmark -> `website/img/wordmark.svg`
+
+## Sound stems
+
+`tools/host/export_sounds.sh <out_dir>` renders every sound the game makes with the real synth
+(`src/engine/audio.cpp`) to 16 kHz WAV files: shared foley in `shared/`, and per table its
+cabinet hits, pop bumper, cup, drain, rolling loop, its five jingles, its feature sounds and a
+16-second scripted gameplay demo. `INDEX.csv` says what each file is in the game.

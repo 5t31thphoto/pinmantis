@@ -108,7 +108,7 @@ bool ProcTable::addBar(App &app, float ax, float ay, float bx, float by, float r
   if (gap < 0) gap = minGap;
   // never flat: a ball must roll off the top of anything it lands on
   float dx = bx - ax, dy = by - ay;
-  if (fabsf(dy) < fabsf(dx) * 0.47f) return false;     // at least ~25 degrees off horizontal
+  if (fabsf(dy) < fabsf(dx) * minLean) return false;   // never flat: it must shed a ball
   if (nObs >= 48 || gapAt(ax, ay, bx, by, r, false) < gap) return false;
   cWall(app, ax, ay, bx, by, r, tile, height, pmat);
   noteSolid(ax, ay, bx, by, r);
@@ -349,7 +349,7 @@ void ProcTable::courseEnd(App &app) {
         bool wall = kd == AK_WALL;
         c[0] = wall ? 0 : -gx * 900.0f;
         c[1] = wall ? 0 : -gy * 900.0f;
-        c[2] = kd == AK_SAND ? 6.0f : (kd == AK_ROUGH ? 3.0f : 1.0f);
+        c[2] = kd == AK_SAND ? sandFric : (kd == AK_ROUGH ? roughFric : 1.0f);
         // the table's slope always wins on open ground: no hollow, rim or bunker can hold a
         // ball still (water and the cup are meant to take it, so they keep their pull)
         if (kd != AK_WATER && kd != AK_CUP) {

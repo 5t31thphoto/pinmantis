@@ -143,7 +143,7 @@ int main(int argc, char **argv) {
     if (app.ball != before) drains++;
     g_simMs += dt * 1000.0;
     // audio in lockstep
-    audioAcc += dt * 24000.0;
+    audioAcc += dt * (double)SYNTH_RATE;
     while (audioAcc >= 240) {
       app.synth.render(abuf, 240);
       audio.insert(audio.end(), abuf, abuf + 240);
@@ -173,7 +173,7 @@ int main(int argc, char **argv) {
   }
   char wp[512];
   snprintf(wp, sizeof(wp), "%s/audio.wav", out);
-  writeWav(wp, audio, 24000);
+  writeWav(wp, audio, SYNTH_RATE);
   printf("frames=%d saved=%d score=%lu ball=%d scene=%d autoflips=%d drains=%d\n", frame, saved,
          (unsigned long)app.score, app.ball, app.scene, flips, drains);
   return 0;

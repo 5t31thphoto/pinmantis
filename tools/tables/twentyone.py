@@ -35,8 +35,10 @@ K.lamp("SPLIT", 152, 230, 3.6, (0, 255, 90))
 K.guide([(36, 126), (36, 236)], M_METAL)
 K.spinner("HIT", 26, 186, 16, -90)
 K.lamp("HIT", 26, 214, 3.4, (255, 255, 255))
-# roulette ramp on the right: rises up the right side and drops into the wheel
-ramp_path = [(182, 214, 0), (186, 186, 8), (190, 150, 16), (190, 118, 22), (176, 96, 26), (150, 90, 26)]
+# roulette ramp on the right: a 97% shot for the left flipper (tools/study), rising up the right
+# side and dropping straight into the roulette wheel at the top of the table
+WHEEL = (150, 72, 21)
+ramp_path = [(182, 214, 0), (186, 186, 8), (190, 150, 16), (190, 118, 22), (184, 98, 24), (168, 88, 24)]
 K.ramp("ROULETTE", (182, 222), -90, ramp_path, (-280, 520), color=(255, 60, 60), min_speed=420)
 K.lamp("ROULETTE", 182, 244, 4.6, (255, 40, 40))
 for k in range(5):
@@ -46,6 +48,31 @@ for k in range(5):
 def art(cv, h, mat):
     floor = cv.mask_polys(K.floor)
     mat[floor] = bake.FELT
+    # the roulette wheel the ramp feeds: wooden bowl, red/black/green pockets, brass turret
+    wx, wy, wr = WHEEL
+    r = cv.radius(wx, wy)
+    ang = np.arctan2(cv.Y - wy, cv.X - wx)
+    bowl = r < wr
+    mat[bowl] = bake.WOOD
+    cv.pcol[bowl] = bake.srgb_to_lin((92, 50, 26))
+    h[bowl] = h[bowl] - 2.0 * (1 - r[bowl] / wr)
+    pockets = bowl & (r > wr * 0.55) & (r < wr * 0.82)
+    k = np.floor((ang + np.pi) / (2 * np.pi) * 37).astype(int) % 37
+    mat[pockets] = bake.PAINTC
+    red = pockets & (k % 2 == 1) & (k != 0)
+    blk = pockets & (k % 2 == 0) & (k != 0)
+    grn = pockets & (k == 0)
+    cv.pcol[red] = bake.srgb_to_lin((168, 16, 22))
+    cv.pcol[blk] = bake.srgb_to_lin((20, 18, 20))
+    cv.pcol[grn] = bake.srgb_to_lin((10, 110, 40))
+    frets = pockets & (np.abs(np.mod((ang + np.pi) / (2 * np.pi) * 37, 1.0) - 0.5) > 0.44)
+    mat[frets] = bake.BRASS
+    rim = bowl & (r > wr * 0.86)
+    mat[rim] = bake.WOOD
+    cv.pcol[rim] = bake.srgb_to_lin((60, 30, 14))
+    hub = r < wr * 0.3
+    mat[hub] = bake.BRASS
+    h[hub] = h[hub] + 3.0 * (1 - r[hub] / (wr * 0.3))
     # the classic table arc: gold "insurance" line and the betting circles
     arcm = floor & (np.abs(cv.radius(cx, 150) - 108) < 0.6) & (cv.Y > 150) & (cv.Y < 280)
     mat[arcm] = bake.GOLDPRINT
@@ -59,8 +86,10 @@ K.text("BLACKJACK PAYS 3 TO 2", cx, 278, 4.6, GOLD)
 K.text("DEALER STANDS ON 17", cx, 285, 3.6, (230, 210, 170))
 K.text("TWENTY-ONE", cx, 322, 9, GOLD)
 K.text("SPIN TO HIT   SCOOP TO STAND", cx, 338, 3.6, (230, 210, 170))
-K.glyphs("♣", cx - 60, 116, 14, (110, 10, 20))
-K.glyphs("♦", cx + 60, 116, 14, (110, 10, 20))
+K.text("ROULETTE", 182, 252, 3.6, (255, 220, 180))
+K.text("DEALER", 76, 126, 3.4, (230, 210, 170))
+K.wall_kickers()
+K.glyphs("♣", cx - 70, 152, 12, (110, 10, 20))
 
 lights = [
     bake.Light((cx, 150, 170), (1.0, 0.88, 0.7), 1.05, cone=(0, 0, -1), cone_pow=4.0),

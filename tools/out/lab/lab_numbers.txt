@@ -1,0 +1,46 @@
+
+== 12. TABLE CHECKER (avg player = 25 ms timing error; best flipper) ==
+  ROYAL DRAW (13 elements):
+    rollover at ( 70, 60): avg  37%  pro  78%  (right flipper)
+    rollover at (108, 60): avg  54%  pro  80%  (right flipper)
+    rollover at (146, 60): avg  13%  pro  32%  (left flipper)   <- hard to hit
+    bumper   at ( 91,100): avg  66%  pro  98%  (right flipper)
+    bumper   at (125,100): avg  54%  pro  80%  (right flipper)
+    bumper   at (108,128): avg  99%  pro 100%  (left flipper)
+    standup  at ( 64,228): avg  95%  pro 100%  (right flipper)
+    standup  at ( 66,168): avg  78%  pro 100%  (right flipper)
+    standup  at (150,140): avg  87%  pro 100%  (left flipper)
+    standup  at (168,184): avg  50%  pro  87%  (left flipper)
+    standup  at (178,232): avg  99%  pro 100%  (left flipper)
+    scoop    at (108,214): avg  86%  pro 100%  (left flipper)
+    spinner  at ( 26,172): avg  75%  pro 100%  (right flipper)
+    loose balls going straight down the middle: 35% (bare table: 55%)
+  TWENTY-ONE (8 elements):
+    rollover at (108, 70): avg  75%  pro  89%  (right flipper)
+    bumper   at ( 62,150): avg  59%  pro  96%  (left flipper)
+    bumper   at (148,150): avg  96%  pro 100%  (right flipper)
+    scoop    at (108,170): avg  92%  pro 100%  (right flipper)
+    standup  at ( 52,214): avg  81%  pro 100%  (right flipper)
+    standup  at (160,214): avg  86%  pro 100%  (left flipper)
+    spinner  at ( 26,186): avg  74%  pro 100%  (right flipper)
+    ramp     at (182,222): avg  97%  pro 100%  (left flipper)
+    loose balls going straight down the middle: 36% (bare table: 55%)
+  PIXEL PREY (0 elements):
+    loose balls going straight down the middle: 35% (bare table: 55%)
+  LEGEND (11 elements):
+    scoop    at (108,160): avg  90%  pro 100%  (left flipper)
+    drop     at ( 50,246): avg  88%  pro 100%  (right flipper)
+    drop     at ( 60,228): avg  39%  pro  64%  (right flipper)
+    drop     at ( 70,210): avg  59%  pro  82%  (right flipper)
+    drop     at (152,214): avg  55%  pro  68%  (right flipper)
+    drop     at (164,232): avg  81%  pro 100%  (left flipper)
+    ramp     at ( 42,178): avg  81%  pro 100%  (right flipper)
+    ramp     at (174,178): avg  80%  pro 100%  (left flipper)
+    bumper   at ( 52,102): avg  66%  pro  98%  (right flipper)
+    bumper   at ( 82, 84): avg  74%  pro 100%  (left flipper)
+    bumper   at ( 70,126): avg  83%  pro 100%  (right flipper)
+    loose balls going straight down the middle: 29% (bare table: 55%)
+  STRIKE LANE (0 elements):
+    loose balls going straight down the middle: 35% (bare table: 55%)
+  THE TOWER (0 elements):
+    loose balls going straight down the middle: 38% (bare table: 55%)

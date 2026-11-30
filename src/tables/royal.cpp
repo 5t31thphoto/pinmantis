@@ -14,8 +14,11 @@
 
 namespace {
 
-const float CARD_X[5] = {44, 76, 108, 140, 172};
-const float CARD_Y = 246;
+// the cards sit on the measured cross-shot lines (tools/tables/royal.py), each facing the
+// flipper that shoots it: three on the right for the left flipper, two on the left for the right
+const float CARD_X[5] = {64, 66, 150, 168, 178};
+const float CARD_Y[5] = {228, 168, 140, 184, 232};
+const float CARD_FX[5] = {120, 120, 96, 96, 96};
 
 class RoyalTable : public TableKit {
  public:
@@ -23,6 +26,7 @@ class RoyalTable : public TableKit {
   const char *name() const override { return "ROYAL DRAW"; }
 
   void setup(App &app) override {
+    app.synth.setTable(TV_CASINO);
     look.nLights = 3;
     look.lights[0] = {v3(108, 150, 170), 1.0f, 0.88f, 0.7f, 1.0f};
     look.lights[1] = {v3(108, 300, 170), 1.0f, 0.85f, 0.7f, 0.75f};
@@ -114,8 +118,9 @@ class RoyalTable : public TableKit {
       PropDraw &pr = s.props[s.nProps++];
       memset(&pr, 0, sizeof(pr));
       pr.type = PR_CARD;
-      pr.x = CARD_X[i]; pr.y = CARD_Y - 7; pr.z = 0;
-      pr.w = 15; pr.h = 21; pr.ang = 0.32f;
+      float a = atan2f(398 - CARD_Y[i], CARD_FX[i] - CARD_X[i]);
+      pr.x = CARD_X[i] - cosf(a) * 6; pr.y = CARD_Y[i] - sinf(a) * 6; pr.z = 0;
+      pr.w = 23; pr.h = 32; pr.ang = 0.32f;   // big, readable cards: the hand is the table
       pr.a = (uint8_t)(hand[i] >> 2); pr.b = (uint8_t)(hand[i] & 3);
       pr.c = (uint8_t)((dealAt ? 0 : 1) | (held[i] ? 2 : 0));
       pr.col2 = rgb565(93, 0, 93);

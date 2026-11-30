@@ -36,9 +36,10 @@ void CameraRig::update(float dt, float bx, float by, bool hasBall, float bvy) {
   if (!hasBall) { tx = worldW * 0.5f; ty = maxFy; off = 0; }
   spring(fx, vfx, tx, 4.2f, dt);
   spring(fy, vfy, ty, 6.5f, dt);
-  // head lean: yaw/roll toward the ball, eased
-  float ty2 = off * yawK, tr = off * rollK;
-  yaw += (ty2 - yaw) * clampf(dt * 3.0f, 0, 1);
+  // head lean: yaw/roll toward the ball, eased. The pan (yaw) is kept small and slow:
+  // a camera that swings side to side after the ball makes people sick.
+  float ty2 = off * yawK * 0.3f, tr = off * rollK;
+  yaw += (ty2 - yaw) * clampf(dt * 1.2f, 0, 1);
   roll += (tr - roll) * clampf(dt * 3.0f, 0, 1);
   // when looking far up the table the player lifts their head a little
   float up01 = 1.0f - clampf((fy - minFy) / (maxFy - minFy + 1e-3f), 0, 1);

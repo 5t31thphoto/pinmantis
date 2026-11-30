@@ -4,7 +4,8 @@
 //    BRICKS    a wall of neon bricks, the top rows take two hits
 //    SEGMENT   a centipede winding down through a mushroom field
 //    ROCKS     drifting asteroids that split when hit
-//  The arena lives under the arch. Reaching the ground line costs a shield
+//  The arena is the whole table, down to the ground line above the flippers; nothing
+//  stands between the flippers and the game. Reaching the ground line costs a shield
 //  (lamps), never a ball. Clearing a wave pays a growing bonus.
 // ============================================================
 #include <stdio.h>
@@ -37,6 +38,7 @@ class PixelPreyTable : public TableKit {
   const char *name() const override { return "PIXEL PREY"; }
 
   void setup(App &app) override {
+    app.synth.setTable(TV_ARCADE);
     look.nLights = 2;
     look.lights[0] = {v3(108, 140, 170), 0.85f, 0.95f, 1.0f, 1.2f};
     look.lights[1] = {v3(108, 320, 170), 1.0f, 0.7f, 1.0f, 0.8f};
@@ -138,14 +140,9 @@ class PixelPreyTable : public TableKit {
     }
   }
 
-  void onElem(App &app, int e, int ball, float strength) override {
-    (void)ball; (void)strength;
-    if (e == PIXELPREY_E_B0 || e == PIXELPREY_E_B1) app.addScore(100);
-  }
-  void onSpin(App &app, int e, int spins) override {
-    (void)e;
-    app.addScore(30u * (uint32_t)spins);
-    power += spins;
+  // every kill charges the smart bomb
+  void charge(App &app, int n) {
+    power += n;
     if (power >= 24) {                         // smart bomb: clears the lowest objects
       power = 0;
       app.message("SMART BOMB", "", 1500, 2);
@@ -174,9 +171,10 @@ class PixelPreyTable : public TableKit {
       Collider &c = p.coll[o.coll];
       bool solid = o.kind != K_NONE && o.kind != K_BOOM;
       if (solid) {
-        float hw = o.kind == K_BRICK ? 7.0f : (o.kind == K_INV || o.kind == K_SAUCER ? 3.5f : 0.0f);
+        // big pieces: the arcade game is the table
+        float hw = o.kind == K_BRICK ? 9.5f : (o.kind == K_INV || o.kind == K_SAUCER ? 7.0f : 0.0f);
         p.setSeg(o.coll, o.x - hw, o.y, o.x + hw, o.y);
-        c.rad = o.kind == K_ROCK ? (o.size == 3 ? 11.0f : (o.size == 2 ? 7.0f : 4.5f)) : (o.kind == K_BRICK ? 4.0f : 4.5f);
+        c.rad = o.kind == K_ROCK ? (o.size == 3 ? 17.0f : (o.size == 2 ? 11.0f : 7.0f)) : (o.kind == K_BRICK ? 5.5f : 7.5f);
         // each kind has its own feel
         c.mat = o.kind == K_BRICK ? M_BRICK : (o.kind == K_MUSH ? M_SOFT : (o.kind == K_ROCK ? M_STONE : M_METAL));
         c.cvx = o.vx; c.cvy = o.vy;     // drifting rocks, crawling segments and the saucer push the ball
@@ -209,18 +207,18 @@ class PixelPreyTable : public TableKit {
       pr.x = o.x; pr.y = o.y + 3; pr.z = 0;
       uint16_t col = o.flash ? 0xFFFF : o.col;
       if (o.kind == K_BRICK) {
-        pr.type = PR_BOX; pr.w = 18; pr.d = 6; pr.h = 6; pr.y = o.y;
+        pr.type = PR_BOX; pr.w = 22; pr.d = 10; pr.h = 9; pr.y = o.y;
         pr.col = col; pr.col2 = mul565(col, 150);
         continue;
       }
-      pr.type = PR_PIX; pr.col = col; pr.w = 1.6f;
+      pr.type = PR_PIX; pr.col = col; pr.w = 3.2f;
       switch (o.kind) {
         case K_INV: pr.a = (uint8_t)(((o.size & 1) ? 2 : 0) + ((now / 400) & 1)); break;
-        case K_SAUCER: pr.a = 4; pr.w = 2.0f; pr.z = 4; break;
-        case K_SEG: pr.a = o.head ? 5 : 6; pr.w = 1.3f; break;
-        case K_MUSH: pr.a = 9; pr.w = 1.0f + 0.2f * o.hp; break;
-        case K_ROCK: pr.a = o.size >= 2 ? 7 : 8; pr.w = o.size == 3 ? 2.9f : (o.size == 2 ? 1.9f : 1.5f); pr.z = 0; break;
-        case K_BOOM: pr.a = 10; pr.w = 1.4f + o.t * 4; break;
+        case K_SAUCER: pr.a = 4; pr.w = 3.6f; pr.z = 4; break;
+        case K_SEG: pr.a = o.head ? 5 : 6; pr.w = 2.3f; break;
+        case K_MUSH: pr.a = 9; pr.w = 1.8f + 0.3f * o.hp; break;
+        case K_ROCK: pr.a = o.size >= 2 ? 7 : 8; pr.w = o.size == 3 ? 4.6f : (o.size == 2 ? 3.0f : 2.2f); pr.z = 0; break;
+        case K_BOOM: pr.a = 10; pr.w = 2.0f + o.t * 5; break;
         default: break;
       }
     }
@@ -237,7 +235,7 @@ class PixelPreyTable : public TableKit {
   uint32_t waveClearAt = 0;
   Rng rng;
 
-  static float snapGrid(float x) { return PP_AX0 + 6 + floorf((x - PP_AX0 - 6) / 10.0f + 0.5f) * 10.0f; }
+  static float snapGrid(float x) { return PP_AX0 + 8 + floorf((x - PP_AX0 - 8) / 13.0f + 0.5f) * 13.0f; }
   int countKind(uint8_t k) const { int n = 0; for (int i = 0; i < NOBJ; i++) if (obj[i].kind == k) n++; return n; }
   int spawn(uint8_t kind, float x, float y, float r) {
     (void)r;
@@ -256,6 +254,7 @@ class PixelPreyTable : public TableKit {
   void kill(App &app, int i, uint32_t pts) {
     Obj &o = obj[i];
     app.addScore(pts);
+    if (o.kind != K_MUSH) charge(app, 1);
     o.kind = K_BOOM; o.t = 0; o.vx = o.vy = 0;
     app.sound(S_CLACK, 0.7f);
     app.sound(S_UI_MOVE, 0.6f, 30);
@@ -268,31 +267,39 @@ class PixelPreyTable : public TableKit {
     clearAll();
     marchT = 0; saucerT = 0; marchDir = 1;
     if (variant == V_INVADERS) {
-      for (int r = 0; r < 4; r++)
+      for (int r = 0; r < 5; r++)
         for (int c = 0; c < 6; c++) {
-          int k = spawn(K_INV, 48 + c * 22.0f, 64 + r * 17.0f, 4);
+          int k = spawn(K_INV, 40 + c * 27.0f, 74 + r * 25.0f, 4);
           if (k < 0) continue;
           obj[k].size = (uint8_t)r;
           obj[k].col = NEON[r % 3];
         }
+      // the shield bunkers above your "cannon" (the flippers): chip them away, and they save
+      // balls coming down the middle (tools/study: lower-field rebounds cut drains)
+      for (int bk = 0; bk < 4; bk++)
+        for (int row = 0; row < 2; row++) {
+          int k = spawn(K_BRICK, 44 + bk * 43.0f, 258 + row * 11.0f, 4);
+          if (k < 0) continue;
+          obj[k].hp = 2; obj[k].col = 0x07E0;
+        }
     } else if (variant == V_BRICKS) {
-      for (int r = 0; r < 6; r++)
+      for (int r = 0; r < 8; r++)
         for (int c = 0; c < 7; c++) {
           if (wave > 0 && (rng.next() % 6) == 0) continue;   // gaps in later walls
-          int k = spawn(K_BRICK, 41 + c * 22.0f, 66 + r * 11.0f, 4);
+          int k = spawn(K_BRICK, 34 + c * 24.0f, 64 + r * 17.0f, 4);
           if (k < 0) continue;
-          obj[k].hp = r < 2 ? 2 : 1;
+          obj[k].hp = r < 3 ? 2 : 1;
           obj[k].col = NEON[r % 6];
         }
     } else if (variant == V_SEGMENT) {
-      for (int m = 0; m < 16; m++) {
-        int k = spawn(K_MUSH, snapGrid(rng.range(PP_AX0 + 8, PP_AX1 - 8)), 86 + (rng.next() % 12) * 10.0f, 4);
+      for (int m = 0; m < 22; m++) {
+        int k = spawn(K_MUSH, snapGrid(rng.range(PP_AX0 + 10, PP_AX1 - 10)), 80 + (rng.next() % 20) * 11.0f, 4);
         if (k >= 0) { obj[k].hp = 3; obj[k].col = 0xF81F; }
       }
       int len = 10 + wave;
       if (len > 16) len = 16;
       for (int sgi = 0; sgi < len; sgi++) {
-        int k = spawn(K_SEG, PP_AX0 + 6 + sgi * 10.0f, 62, 4.5f);
+        int k = spawn(K_SEG, PP_AX0 + 8 + sgi * 13.0f, 50, 4.5f);
         if (k < 0) continue;
         obj[k].vx = -(38.0f + wave * 6);
         obj[k].head = sgi == 0;
@@ -303,7 +310,7 @@ class PixelPreyTable : public TableKit {
       int n = 3 + wave;
       if (n > 5) n = 5;
       for (int r = 0; r < n; r++) {
-        int k = spawn(K_ROCK, rng.range(PP_AX0 + 16, PP_AX1 - 16), rng.range(PP_AY0 + 16, PP_AY0 + 80), 11);
+        int k = spawn(K_ROCK, rng.range(PP_AX0 + 22, PP_AX1 - 22), rng.range(PP_AY0 + 30, PP_AY0 + 200), 11);
         if (k < 0) continue;
         obj[k].size = 3;
         float a = rng.range(0, 6.28f), sp = rng.range(26, 44) + wave * 5;
@@ -330,13 +337,13 @@ class PixelPreyTable : public TableKit {
       marchT = 0;
       bool edge = false;
       for (int i = 0; i < NOBJ; i++) if (obj[i].kind == K_INV) {
-        obj[i].x += marchDir * 3.0f;
-        obj[i].vx = marchDir * 3.0f / stepT;
-        if (obj[i].x < PP_AX0 + 10 || obj[i].x > PP_AX1 - 10) edge = true;
+        obj[i].x += marchDir * 4.0f;
+        obj[i].vx = marchDir * 4.0f / stepT;
+        if (obj[i].x < PP_AX0 + 12 || obj[i].x > PP_AX1 - 12) edge = true;
       }
       if (edge) {
         marchDir = -marchDir;
-        for (int i = 0; i < NOBJ; i++) if (obj[i].kind == K_INV) { obj[i].y += 6.0f; if (obj[i].y > PP_AY1 - 10) { invasion(app); return 1; } }
+        for (int i = 0; i < NOBJ; i++) if (obj[i].kind == K_INV) { obj[i].y += 9.0f; if (obj[i].y > PP_AY1 - 14) { invasion(app); return 1; } }
       }
       app.sound(S_UI_MOVE, 0.18f);
     }
@@ -357,7 +364,7 @@ class PixelPreyTable : public TableKit {
   bool blocked(float x, float y, int self) const {
     if (x < PP_AX0 + 5 || x > PP_AX1 - 5) return true;
     for (int i = 0; i < NOBJ; i++)
-      if (i != self && obj[i].kind == K_MUSH && fabsf(obj[i].x - x) < 7 && fabsf(obj[i].y - y) < 6) return true;
+      if (i != self && obj[i].kind == K_MUSH && fabsf(obj[i].x - x) < 10 && fabsf(obj[i].y - y) < 8) return true;
     return false;
   }
   int tickSegment(App &app, float dt) {
@@ -369,8 +376,8 @@ class PixelPreyTable : public TableKit {
       float nx = o.x + o.vx * dt;
       if (blocked(nx, o.y, i)) {
         o.vx = -o.vx;
-        o.y += 10.0f;
-        if (o.y > PP_AY1 - 8) { invasion(app); return 1; }
+        o.y += 13.0f;
+        if (o.y > PP_AY1 - 10) { invasion(app); return 1; }
       } else o.x = nx;
     }
     return n;
@@ -381,12 +388,12 @@ class PixelPreyTable : public TableKit {
       Obj &o = obj[i];
       if (o.kind != K_ROCK) continue;
       n++;
-      float r = o.size == 3 ? 11.0f : (o.size == 2 ? 7.0f : 4.5f);
+      float r = o.size == 3 ? 17.0f : (o.size == 2 ? 11.0f : 7.0f);
       o.x += o.vx * dt; o.y += o.vy * dt;
       if (o.x < PP_AX0 + r) { o.x = PP_AX0 + r; o.vx = fabsf(o.vx); }
       if (o.x > PP_AX1 - r) { o.x = PP_AX1 - r; o.vx = -fabsf(o.vx); }
       if (o.y < PP_AY0 + r) { o.y = PP_AY0 + r; o.vy = fabsf(o.vy); }
-      if (o.y > PP_AY1 - 40 - r) { o.y = PP_AY1 - 40 - r; o.vy = -fabsf(o.vy); }
+      if (o.y > PP_AY1 - 60 - r) { o.y = PP_AY1 - 60 - r; o.vy = -fabsf(o.vy); }
     }
     return n;
   }

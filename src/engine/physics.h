@@ -38,6 +38,7 @@ struct Ball {
   uint8_t num;       // number (pool), etc.
   uint8_t lastFlipper;   // 0 none, else flipper index+1 (recent contact)
   int16_t tag;       // table-defined
+  uint8_t touch;     // steps since a resting contact with a wall (internal)
 };
 
 struct Flipper {
@@ -82,8 +83,11 @@ class Physics {
   float rollDecel = 14.0f;           // rolling resistance, gravity balls
   float rollDecelFree = 52.0f;       // rolling resistance, no-gravity balls (felt)
   float ballBallE = 0.94f;
-  float maxSpeed = 2700.0f;
-  float flipAccUp = 9500.0f, flipMaxUp = 44.0f;   // flipper swing (rad/s^2, rad/s); minigolf uses a softer putter
+  float maxSpeed = 2300.0f;
+  float contactDecelK = 0.35f;       // rolling drag while leaning on a wall
+  // player "play feel" settings (kept across table loads): scale on top of each table's tuning
+  float feelGravity = 1.0f, feelFlip = 1.0f, feelBounce = 1.0f;
+  float flipAccUp = 7000.0f, flipMaxUp = 36.0f;   // flipper swing (rad/s^2, rad/s); minigolf uses a softer putter
   float nudgeVX = 0, nudgeVY = 0;    // pending nudge impulse (applied next step)
   // optional terrain field (minigolf hills, sand): adds accel, scales rolling resistance
   void (*field)(void *ctx, float x, float y, float &ax, float &ay, float &fric) = nullptr;

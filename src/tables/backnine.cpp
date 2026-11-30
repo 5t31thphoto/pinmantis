@@ -45,6 +45,7 @@ class BackNineTable : public ProcTable {
   const char *name() const override { return "BACK NINE"; }
 
   void setup(App &app) override {
+    app.synth.setTable(TV_GREEN);
     look.nLights = 2;
     look.lights[0] = {v3(60, 120, 220), 1.0f, 0.97f, 0.9f, 1.2f};
     look.lights[1] = {v3(108, 380, 160), 1.0f, 0.95f, 0.85f, 0.7f};
@@ -62,11 +63,14 @@ class BackNineTable : public ProcTable {
     camCfg.cx = 160.0f; camCfg.cy = 114.0f;
     camCfg.minFy = 170.0f; camCfg.maxFy = 330.0f; camCfg.lookAhead = -16.0f;
     dmdR = 1.0f; dmdG = 0.9f; dmdB = 0.55f;
-    app.phys.rollDecel = 26.0f;    // a golf green is slower than a playfield
+    // carpet: a putt slows hard and dies, the slope brings a miss home slowly
+    app.phys.rollDecel = getenv_f("GDEC", 160.0f);
+    sandFric = 1.7f; roughFric = 1.3f;
+    minLean = 0.84f;               // bars lean 40 degrees or more on carpet
     // the flippers are putters here: a softer, slower swing, so where the ball sits on the
     // flipper and how long you hold it decide the power (a tap near the pivot is a putt)
-    app.phys.flipAccUp = getenv_f("FACC", 2000.0f);
-    app.phys.flipMaxUp = getenv_f("FMAX", 23.0f);
+    app.phys.flipAccUp = getenv_f("FACC", 2600.0f);
+    app.phys.flipMaxUp = getenv_f("FMAX", 28.0f);
   }
 
   void newGame(App &app) override {
@@ -527,7 +531,7 @@ class BackNineTable : public ProcTable {
         bool left = rng.f01() < 0.5f;
         int placed = 0;
         for (int k = 0; k < 6 && y < LOW; k++) {
-          float cx = left ? rr(64, 92) : rr(148, 176), len = rr(28, 40), ang = rr(0.5f, 0.85f);
+          float cx = left ? rr(64, 92) : rr(148, 176), len = rr(28, 40), ang = rr(0.72f, 0.98f);
           float dx = cosf(ang) * len * 0.5f * (left ? 1 : -1), dy = sinf(ang) * len * 0.5f;
           if (addBar(app, cx - dx, y - dy, cx + dx, y + dy, 2.8f, TILE_TIMBER, 6, M_WOOD)) { placed++; left = !left; y += rr(34, 46); }
           else y += 6;

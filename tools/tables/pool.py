@@ -77,8 +77,8 @@ def SLING_PTS(m):
     return m((58, 350)), m((58, 380)), m((80, 398))
 
 
-LOWER_FLOOR = [(22, 326), (198, 326), (198, 372), (156, 411), (160, 428), (128, 474),
-               (92, 474), (60, 428), (64, 411), (22, 372)]
+LOWER_FLOOR = [(22, 326), (198, 326), (198, 372), (150, 408), (156, 412), (160, 428), (128, 474),
+               (92, 474), (60, 428), (64, 412), (70, 408), (22, 372)]
 
 
 def mirror(p):
@@ -108,8 +108,11 @@ def build_colliders():
     # flipper pivots, so every side lane returns the ball to a flipper.
     for m in (lambda p: p, mirror):
         seg(m((22, 344)), m((22, 372)), M_RAIL)
-        seg(m((22, 372)), m((64, 411)), M_METAL, 1.2)
-        seg(m((64, 411)), m((60, 428)), M_RAIL)
+        # the guide ends right above the flipper pivot so a held flipper cradles the ball on
+        # its rubber (see tools/study: the old end perched the ball on the pivot cap)
+        seg(m((22, 372)), m((70, 408)), M_METAL, 1.2)
+        seg(m((70, 408)), m((64, 412)), M_RAIL)
+        seg(m((64, 412)), m((60, 428)), M_RAIL)
         seg(m((60, 428)), m((92, 470)), M_RAIL)
     # shooter lane
     seg((LANE_IN, 470), (LANE_IN, GATE_Y1), M_RAIL)

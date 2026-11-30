@@ -46,16 +46,25 @@ static void fmtScore(char *buf, size_t n, uint32_t v) {
 //  App
 // ============================================================
 void App::init() {
-  synth.init(24000);
+  synth.init(SYNTH_RATE);
   Settings st;
-  if (plat::loadBlob("settings", &st, sizeof(st)) && st.vol <= 10 && st.hap <= 10) settings = st;
+  if (plat::loadBlob("settings", &st, sizeof(st)) && st.vol <= 10 && st.hap <= 10 && st.flipFeel < 3 && st.slopeFeel < 3 && st.rubberFeel < 3) settings = st;
   uint32_t h[TABLE_COUNT];
   if (plat::loadBlob("hiscores", h, sizeof(h))) memcpy(hi, h, sizeof(hi));
   plat::setVolume((uint8_t)(settings.vol * 25));
   plat::setScreenFlip(settings.flip != 0);
   hap.strength = settings.hap / 10.0f;
   synth.master = 0.85f;
+  applyFeel();
   scene = SC_MENU;
+}
+
+// play feel: flipper strength, table slope (5.6 / 6.5 / 7.4 degrees) and rubber liveliness
+void App::applyFeel() {
+  static const float FLIP[3] = {0.88f, 1.0f, 1.12f}, SLOPE[3] = {0.86f, 1.0f, 1.14f}, RUB[3] = {0.85f, 1.0f, 1.13f};
+  phys.feelFlip = FLIP[settings.flipFeel % 3];
+  phys.feelGravity = SLOPE[settings.slopeFeel % 3];
+  phys.feelBounce = RUB[settings.rubberFeel % 3];
 }
 
 void App::saveAll() {
@@ -107,7 +116,7 @@ void App::ballLost() {
 }
 
 void App::gameOver() {
-  scene = SC_OVER;
+  scene = SC_OVER; sel = 0;
   overAt = nowMs;
   newBest = false;
   if (tableId >= 0 && score > hi[tableId]) { hi[tableId] = score; newBest = true; }
@@ -188,32 +197,19 @@ void App::nudgeDetect(const RawInput &in) {
   float hx = in.ax - lpx, hy = in.ay - lpy, hz = in.az - lpz;
   lpx += hx * 0.08f; lpy += hy * 0.08f; lpz += hz * 0.08f;
   float mag = sqrtf(hx * hx + hy * hy + hz * hz * 0.5f);
-  if (scene != SC_PLAY || tiltOn) return;
+  if (scene != SC_PLAY) return;
+  // a sharp shove nudges the ball; there is no tilt penalty
   if (mag > 0.75f && nowMs - lastNudge > 350) {
     lastNudge = nowMs;
     float k = clampf(mag, 0.75f, 2.0f) * 85.0f;
     float l = sqrtf(hx * hx + hy * hy) + 1e-3f;
-    // cabinet shoved one way: the ball keeps going -> relative kick the other way
-    phys.nudgeVX = -hx / l * k * 0.8f;
+    // inputs are "downhill" in screen space: the cabinet shoved one way reads as a pull the
+    // other way, which is the way the ball keeps going relative to the cabinet
+    phys.nudgeVX = hx / l * k * 0.8f;
     phys.nudgeVY = -fabsf(hy / l) * k * 0.6f - k * 0.25f;
     sound(S_NUDGE, clampf(mag / 1.5f, 0.3f, 1.0f));
     rumble(0.9f, 1.4f);
-    shake(-hx * 5.0f, -hy * 5.0f);
-    // tilt bob
-    for (int i = 3; i > 0; i--) nudgeTimes[i] = nudgeTimes[i - 1];
-    nudgeTimes[0] = nowMs;
-    int recent = 0;
-    for (int i = 0; i < 4; i++) if (nudgeTimes[i] && nowMs - nudgeTimes[i] < 4500) recent++;
-    if (recent >= 4) {
-      tiltOn = true;
-      message("TILT", "", 3000, 1);
-      sound(S_TILT, 1.0f);
-      phys.flip[0].pressed = phys.flip[1].pressed = false;
-    } else if (recent >= 3) {
-      tiltWarn = 90;
-      message("DANGER", "", 1200, 1);
-      sound(S_TILT, 0.35f);
-    }
+    shake(hx * 5.0f, hy * 5.0f);
   }
 }
 
@@ -251,7 +247,7 @@ void App::playInput(const RawInput &in) {
       t.mode = 0;
       if (t.y < DMD_H) {
         t.mode = 2;
-        scene = SC_PAUSE;
+        scene = SC_PAUSE; sel = 0;
         sound(S_UI_MOVE, 0.8f);
         phys.flip[0].pressed = phys.flip[1].pressed = false;
       }
@@ -268,6 +264,17 @@ void App::playInput(const RawInput &in) {
   }
   static float btnPull = 0;
   bool plungerTable = table ? table->usesPlunger() : true;
+  // hold B to pause (longer while the ball waits on the plunger, where B is the pull)
+  bHold = in.btnB ? bHold + 0.004f : 0;
+  if (bHold > (g_plungerReady ? 2.5f : 1.0f)) {
+    bHold = -100;   // don't retrigger until released
+    scene = SC_PAUSE; sel = 0;
+    sound(S_UI_MOVE, 0.8f);
+    phys.flip[0].pressed = phys.flip[1].pressed = false;
+    btnPull = 0;
+    pin = PlayIn();
+    return;
+  }
   if (in.btnB && !prev.btnB) pin.action = true;
   if (plungerTable) {
     if (in.btnB && g_plungerReady) { btnPull = fminf(1.0f, btnPull + 0.04f); pl = fmaxf(pl, btnPull); }
@@ -284,6 +291,27 @@ void App::playInput(const RawInput &in) {
 void App::overlayInput(const RawInput &in) {
   bool down = in.n > 0 && in.t[0].down;
   bool wasDown = prev.n > 0 && prev.t[0].down;
+  // buttons: A and C move the highlight, B picks it
+  int nBtn = scene == SC_PAUSE ? 3 : 2;
+  if (scene == SC_OVER && nowMs - overAt < 900) nBtn = 0;
+  if (nBtn && !(bHold < 0 && in.btnB)) {
+    if (in.btnA && !prev.btnA) { sel = (int8_t)((sel + nBtn - 1) % nBtn); sound(S_UI_MOVE, 0.6f); }
+    if (in.btnC && !prev.btnC) { sel = (int8_t)((sel + 1) % nBtn); sound(S_UI_MOVE, 0.6f); }
+    if (in.btnB && !prev.btnB) {
+      sound(S_UI_OK, 0.8f);
+      if (scene == SC_PAUSE) {
+        if (sel == 0) scene = SC_PLAY;
+        else if (sel == 1) { pendingTable = tableId; scene = SC_LOADING; }
+        else { scene = SC_MENU; synth.setRoll(0, 0, 0); }
+      } else {
+        if (sel == 0) { pendingTable = tableId; scene = SC_LOADING; }
+        else scene = SC_MENU;
+      }
+      sel = 0;
+      return;
+    }
+  }
+  if (!in.btnB) bHold = 0;
   if (down && !wasDown) {
     int y = in.t[0].y;
     if (scene == SC_PAUSE) {
@@ -300,7 +328,7 @@ void App::overlayInput(const RawInput &in) {
 
 static const int MENU_TOP = 76, CARD_H = 50, CARD_GAP = 6;
 static const int SET_TOP = MENU_TOP + TABLE_COUNT * (CARD_H + CARD_GAP) + 22;
-static const int SET_ROWS = 4;
+static const int SET_ROWS = 7;
 static const int MENU_CONTENT = SET_TOP + SET_ROWS * 40 + 16;
 
 static int menuItemAt(int y, float scroll) {
@@ -345,6 +373,11 @@ void App::menuInput(const RawInput &in) {
         if (s == 1) { settings.hap = (uint8_t)clampi(settings.hap + dir, 0, 10); hap.strength = settings.hap / 10.0f; rumble(0.8f); }
         if (s == 2) { settings.flip ^= 1; plat::setScreenFlip(settings.flip != 0); }
         if (s == 3) settings.fps ^= 1;
+        if (s >= 4) {
+          uint8_t &v = s == 4 ? settings.flipFeel : (s == 5 ? settings.slopeFeel : settings.rubberFeel);
+          v = (uint8_t)clampi((int)v + dir, 0, 2);
+          applyFeel();
+        }
         sound(S_UI_MOVE, 1.0f);
         saveAll();
       }
@@ -406,6 +439,8 @@ void App::snapshot(FrameSnap &s) {
   s.menuScroll = menuScroll;
   s.menuPress = menuPress;
   s.vol = settings.vol; s.hap = settings.hap; s.flip = settings.flip != 0; s.fps = settings.fps != 0;
+  s.flipFeel = settings.flipFeel; s.slopeFeel = settings.slopeFeel; s.rubberFeel = settings.rubberFeel;
+  s.sel = sel;
   memcpy(s.hi, hi, sizeof(s.hi));
   s.best = tableId >= 0 ? hi[tableId] : 0;
   s.newBest = newBest;
@@ -640,7 +675,7 @@ void FrameRenderer::drawMenu(Surface &sf, const FrameSnap &s, App &app) {
       gfx::text(sf, F_SMALL, SCR_W - 20, y + 18, "Soon", B_DIM, 2);
     }
   }
-  const char *names[SET_ROWS] = {"Volume", "Haptics", "Screen", "Frame rate"};
+  const char *names[SET_ROWS] = {"Volume", "Haptics", "Screen", "Frame rate", "Flippers", "Table slope", "Rubber"};
   for (int i = 0; i < SET_ROWS; i++) {
     int y = SET_TOP + i * 40 + off;
     if (y > sf.y0 + sf.h || y + 34 < sf.y0) continue;
@@ -653,8 +688,14 @@ void FrameRenderer::drawMenu(Surface &sf, const FrameSnap &s, App &app) {
       gfx::text(sf, F_UI, 290, y + 8, "+", B_ICE, 1);
     } else if (i == 2) {
       gfx::text(sf, F_SMALL, SCR_W - 20, y + 10, s.flip ? "Upside down" : "Normal", B_ICE, 2);
-    } else {
+    } else if (i == 3) {
       gfx::text(sf, F_SMALL, SCR_W - 20, y + 10, s.fps ? "Shown" : "Hidden", B_ICE, 2);
+    } else {
+      static const char *FEEL[3][3] = {{"Soft", "Standard", "Strong"}, {"Gentle", "Standard", "Steep"}, {"Dead", "Standard", "Lively"}};
+      int v = i == 4 ? s.flipFeel : (i == 5 ? s.slopeFeel : s.rubberFeel);
+      gfx::text(sf, F_UI, 150, y + 8, "-", B_ICE, 1);
+      gfx::text(sf, F_SMALL, 222, y + 10, FEEL[i - 4][v % 3], B_ICE, 1);
+      gfx::text(sf, F_UI, 290, y + 8, "+", B_ICE, 1);
     }
   }
   int y = SET_TOP + SET_ROWS * 40 + off;
@@ -676,9 +717,10 @@ void FrameRenderer::strip(Surface &sf, const FrameSnap &s, App &app) {
   if (s.scene == SC_PAUSE) {
     gfx::dim(sf, 0, DMD_H, SCR_W, SCR_H - DMD_H, 90);
     gfx::text(sf, F_TITLE, SCR_W / 2, 44, "Paused", B_ICE, 1);
-    drawButton(sf, 84, "Resume", true);
-    drawButton(sf, 132, "Restart", false);
-    drawButton(sf, 180, "Menu", false);
+    drawButton(sf, 84, "Resume", s.sel == 0);
+    drawButton(sf, 132, "Restart", s.sel == 1);
+    drawButton(sf, 180, "Menu", s.sel == 2);
+    gfx::text(sf, F_SMALL, SCR_W / 2, 226, "A / C to choose, B to select", B_DIM, 1);
   } else if (s.scene == SC_OVER) {
     gfx::dim(sf, 0, DMD_H, SCR_W, SCR_H - DMD_H, 80);
     char buf[24];
@@ -692,8 +734,8 @@ void FrameRenderer::strip(Surface &sf, const FrameSnap &s, App &app) {
       snprintf(b2, sizeof(b2), "Best %s", buf);
       gfx::text(sf, F_SMALL, SCR_W / 2, 112, b2, B_DIM, 1);
     }
-    drawButton(sf, 138, "Play again", true);
-    drawButton(sf, 186, "Menu", false);
+    drawButton(sf, 138, "Play again", s.sel == 0);
+    drawButton(sf, 186, "Menu", s.sel == 1);
   }
   if (s.fps && sf.y0 + sf.h > DMD_H && sf.y0 <= DMD_H + 2) {
     char fb[12];

@@ -14,7 +14,7 @@
 
 namespace {
 
-const float PIN_R = 4.4f;
+const float PIN_R = 6.2f;   // a big, readable pin: the belly is about the ball's width
 
 class StrikeTable : public TableKit {
  public:
@@ -22,6 +22,7 @@ class StrikeTable : public TableKit {
   const char *name() const override { return "STRIKE LANE"; }
 
   void setup(App &app) override {
+    app.synth.setTable(TV_LANE);
     look.nLights = 3;
     look.lights[0] = {v3(120, 130, 170), 1.0f, 0.9f, 0.75f, 1.0f};
     look.lights[1] = {v3(120, 280, 190), 1.0f, 0.85f, 0.7f, 0.6f};
@@ -68,7 +69,7 @@ class StrikeTable : public TableKit {
       Ball &b = p.balls[bi];
       if (!down[i]) {
         float d2 = sqr(b.x - STRIKE_PINS[i][0]) + sqr(b.y - STRIKE_PINS[i][1]);
-        if (d2 > 3.2f * 3.2f) {
+        if (d2 > 4.6f * 4.6f) {
           down[i] = true;
           fallAng[i] = atan2f(b.vy, b.vx);
           app.sound(S_WOOD, 0.8f);
@@ -105,7 +106,7 @@ class StrikeTable : public TableKit {
       memset(&pr, 0, sizeof(pr));
       pr.type = PR_PIN;
       pr.a = down[i] ? 1 : 0;
-      pr.x = b.x; pr.y = b.y; pr.h = 20.0f; pr.ang = fallAng[i];
+      pr.x = b.x; pr.y = b.y; pr.h = 31.0f; pr.ang = fallAng[i];
     }
     snprintf(s.info, sizeof(s.info), "FRAME %d", frame < 10 ? frame + 1 : 10);
     if (gameDone) snprintf(s.info2, sizeof(s.info2), "FINAL");

@@ -32,8 +32,10 @@ void TableKit::load(App &app) {
     memcpy(&fd, &def->flips[i], sizeof(fd));
     p.addFlipper(fd);
   }
-  p.gravity = 440.0f;
-  p.rollDecel = 14.0f;
+  // a steel ball on a 6.5 degree playfield at this scale (1 px = 2.1 mm): real weight,
+  // real rolling drag, so it slows on the way up and can be read and aimed
+  p.gravity = 500.0f;
+  p.rollDecel = 58.0f;
   memset(elDown, 0, sizeof(elDown));
   memset(elOff, 0, sizeof(elOff));
   memset(elFlash, 0, sizeof(elFlash));
@@ -139,7 +141,8 @@ bool TableKit::onDrain(App &app, int bi) {
   Physics &p = app.phys;
   p.balls[bi].alive = false;
   if (liveBalls(app) > 0) { app.sound(S_DRAIN, 0.6f); return true; }   // multiball continues
-  if (app.now() < saveUntil) {
+  if (app.now() < saveUntil && !saveSpent) {
+    saveSpent = true; saveUntil = 0;
     app.message("BALL SAVED", "", 1400, 1);
     app.sound(S_JINGLE_SHORT, 0.8f);
     serveAt = app.now() + 600;
@@ -147,7 +150,8 @@ bool TableKit::onDrain(App &app, int bi) {
   }
   app.sound(S_DRAIN, 1.0f);
   app.rumble(1.0f, 2.0f);
-  app.shake(0, 1.5f);
+  app.shake(0, 0.6f);
+  saveSpent = false; saveUntil = 0;
   app.ballLost();
   if (app.scene == SC_PLAY) serveAt = app.now() + 1300;
   return false;
@@ -192,7 +196,7 @@ void TableKit::tick(App &app, float dt, const PlayIn &in) {
       pull = 0;
       onLaunch(app);
     }
-    if (mb && !leftLane && mb->x < def->laneIn - 4) { leftLane = true; saveUntil = now + 7000; }
+    if (mb && !leftLane && mb->x < def->laneIn - 4) { leftLane = true; if (!saveSpent) saveUntil = now + 6000; }
   } else {
     g_plungerReady = false;
     if (dropPending && mb && (in.action || in.fire)) {
@@ -200,7 +204,7 @@ void TableKit::tick(App &app, float dt, const PlayIn &in) {
       mb->frozen = false;
       mb->vx = 0; mb->vy = 60;
       app.sound(S_GATE, 0.8f);
-      saveUntil = now + 5000;
+      if (!saveSpent) saveUntil = now + 5000;
       onLaunch(app);
     }
   }

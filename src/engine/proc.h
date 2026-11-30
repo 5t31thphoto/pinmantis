@@ -38,6 +38,7 @@ class ProcTable : public TableKit {
   Obst obs[48];
   int nObs = 0;
   float bX0 = 16, bX1 = 224, archCx = 120, archCy = 118, archR = 104;   // course bounds
+  float minLean = 0.47f;       // tan of the least lean a bar may have (25 degrees)
   float minGap = 18.0f;        // free space between any two solids (ball is 12.6 across)
   float gapAt(float ax, float ay, float bx, float by, float r, bool withWater) const;
   bool inCourse(float x, float y, float margin) const;
@@ -67,6 +68,7 @@ class ProcTable : public TableKit {
   float lightX = -0.45f, lightY = -0.55f, lightZ = 0.70f;
   float skyR = 0.55f, skyG = 0.66f, skyB = 0.78f;
   float ambientK = 0.42f;
+  float sandFric = 6.0f, roughFric = 3.0f;   // rolling-drag multipliers (kept below the slope)
   bool building = false;      // render shows a curtain while the course is rebuilt
   static void fieldFn(void *ctx, float x, float y, float &ax, float &ay, float &fric);
 };

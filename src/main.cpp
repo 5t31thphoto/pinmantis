@@ -11,10 +11,13 @@
 #include "engine/app.h"
 #include "engine/plat.h"
 
-// IMU axis mapping into screen space (portrait). Flip a sign here if a
-// nudge on your unit pushes the ball the wrong way.
-#define IMU_SCREEN_X(ax, ay) (ax)
-#define IMU_SCREEN_Y(ax, ay) (-(ay))
+// IMU -> "downhill" in screen space (x right, y down the screen), in g, for the display at
+// rotation 1 (normal landscape). This is the mapping BasaltSoftworks' Mantis Synapse uses
+// for its tilt gravity on the Core2 (verified on hardware): downhill x = -accel.y,
+// downhill y = +accel.x. The upside-down screen setting (rotation 3) negates both.
+#define IMU_SCREEN_X(ax, ay) (-(ay))
+#define IMU_SCREEN_Y(ax, ay) (ax)
+static volatile bool screenFlipped = false;
 
 static App app;
 static FrameRenderer renderer;
@@ -60,7 +63,7 @@ void saveBlob(const char *key, const void *buf, size_t len) {
   prefs.end();
 }
 void setVolume(uint8_t v) { M5.Speaker.setVolume(v); }
-void setScreenFlip(bool f) { pendingRotation = f ? 3 : 1; }
+void setScreenFlip(bool f) { pendingRotation = f ? 3 : 1; screenFlipped = f; }
 }  // namespace plat
 
 // ---------------- physics + input (core 0) ----------------
@@ -80,12 +83,16 @@ static void readInput(RawInput &in) {
   in.btnA = M5.BtnA.isPressed();
   in.btnB = M5.BtnB.isPressed();
   in.btnC = M5.BtnC.isPressed();
-  float ax, ay, az;
-  if (M5.Imu.getAccel(&ax, &ay, &az)) {
+  if (M5.Imu.isEnabled()) {
+    M5.Imu.update();
+    auto d = M5.Imu.getImuData();
+    float ax = d.accel.x, ay = d.accel.y;
+    float sx = IMU_SCREEN_X(ax, ay), sy = IMU_SCREEN_Y(ax, ay);
+    if (screenFlipped) { sx = -sx; sy = -sy; }
     in.accelValid = true;
-    in.ax = IMU_SCREEN_X(ax, ay);
-    in.ay = IMU_SCREEN_Y(ax, ay);
-    in.az = az;
+    in.ax = sx;
+    in.ay = sy;
+    in.az = d.accel.z;
   }
 }
 
@@ -116,13 +123,15 @@ static void simTask(void *) {
 }
 
 // ---------------- audio (core 0, lower priority) ----------------
+// Audio runs on core 1 above the renderer: table loads and physics live on core 0, so
+// the stream never starves while a table is being decoded or a course is generated.
 static void audioTask(void *) {
-  static int16_t buf[3][240];
+  static int16_t buf[3][256];
   int k = 0;
   for (;;) {
     while (M5.Speaker.isPlaying(0) > 1) vTaskDelay(1);
-    app.synth.render(buf[k], 240);
-    M5.Speaker.playRaw(buf[k], 240, 24000, false, 1, 0, false);
+    app.synth.render(buf[k], 256);
+    M5.Speaker.playRaw(buf[k], 256, SYNTH_RATE, false, 1, 0, false);
     k = (k + 1) % 3;
   }
 }
@@ -137,6 +146,10 @@ void setup() {
   M5.Display.fillScreen(TFT_BLACK);
   M5.Speaker.begin();
   M5.Speaker.setVolume(180);
+  if (M5.Imu.isEnabled()) {   // stored calibration, then let the filter settle
+    M5.Imu.loadOffsetFromNVS();
+    for (int i = 0; i < 15; i++) { M5.Imu.update(); delay(4); }
+  }
 
   stripBuf[0] = (uint16_t *)heap_caps_malloc(SCR_W * STRIP_H * 2, MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
   stripBuf[1] = (uint16_t *)heap_caps_malloc(SCR_W * STRIP_H * 2, MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
@@ -146,7 +159,7 @@ void setup() {
   if (pendingRotation >= 0) { M5.Display.setRotation(pendingRotation); pendingRotation = -1; }
 
   xTaskCreatePinnedToCore(simTask, "sim", 10240, nullptr, 5, nullptr, 0);
-  xTaskCreatePinnedToCore(audioTask, "audio", 4096, nullptr, 4, nullptr, 0);
+  xTaskCreatePinnedToCore(audioTask, "audio", 4096, nullptr, 3, nullptr, 1);
 }
 
 void loop() {

@@ -19,30 +19,43 @@ K.shell(top_y=118)
 cx = K.cx
 GOLD = (226, 176, 70)
 
+# Layout from tools/study/PLAYBOOK.md:
+#  * DRAW is the table's main shot, so it sits where an average player makes it most: the
+#    centre, low (83-90% measured), with nothing in front of it.
+#  * The five cards sit on the measured cross-shot lines, each its own aimable target:
+#    three on the right for the left flipper's cross shots, two on the left for the right's.
+#  * Pop bumpers at the top: the safe, lively spot (most balls come back to a flipper).
+#  * Top lanes raise the bet; the left spinner lane is an orbit for the right flipper.
+def face(x, y, fx):
+    """face normal pointing back at the shooting flipper's sweet spot"""
+    return math.degrees(math.atan2(398 - y, fx - x))
+
+
 # top lanes (raise the bet)
 for i, x in enumerate((cx - 38, cx, cx + 38)):
-    K.rollover(f"LANE{i}", x, 74, 7)
-    K.lamp(f"LANE{i}", x, 90, 3.2, (255, 200, 60))
+    K.rollover(f"LANE{i}", x, 60, 7)
+    K.lamp(f"LANE{i}", x, 76, 3.2, (255, 200, 60))
 for x in (cx - 19, cx + 19):
-    K.guide([(x, 62), (x, 92)], M_METAL)
-    K.post(x, 92, 2.6)
-# pop bumpers
-K.bumper("B0", cx - 32, 136, 11, cap=(200, 20, 50), ring=(240, 230, 210))
-K.bumper("B1", cx + 32, 136, 11, cap=(200, 20, 50), ring=(240, 230, 210))
-K.bumper("B2", cx, 170, 11, cap=(20, 20, 24), ring=(240, 230, 210))
-# card targets
-CARD_X = [cx - 64, cx - 32, cx, cx + 32, cx + 64]
-CARD_Y = 246
-for i, x in enumerate(CARD_X):
-    K.standup(f"CARD{i}", x, CARD_Y, 14, 90)
-    K.lamp(f"HOLD{i}", x, CARD_Y + 13, 3.4, (0, 255, 80))
-# draw scoop on the right, kicks back to the left flipper side
-K.scoop("DRAW", 176, 196, 140, 720)
-K.lamp("DRAW", 166, 214, 4.5, (255, 60, 60))
-# left spinner lane
-K.guide([(36, 126), (36, 224)], M_METAL)
-K.spinner("SPIN", 26, 178, 16, -90)
-K.lamp("SPIN", 26, 206, 3.2, (60, 200, 255))
+    K.guide([(x, 48), (x, 74)], M_METAL)
+    K.post(x, 74, 2.6)
+# pop bumpers: a triangle under the lanes
+K.bumper("B0", cx - 17, 100, 10, cap=(200, 20, 50), ring=(240, 230, 210))
+K.bumper("B1", cx + 17, 100, 10, cap=(200, 20, 50), ring=(240, 230, 210))
+K.bumper("B2", cx, 128, 10, cap=(20, 20, 24), ring=(240, 230, 210))
+# the cards (left flipper sweet spot x~96, right ~120 on this lane table)
+CARDS = [(64, 228, 120), (66, 168, 120), (150, 140, 96), (168, 184, 96), (178, 232, 96)]
+for i, (x, y, fx) in enumerate(CARDS):
+    K.standup(f"CARD{i}", x, y, 16, face(x, y, fx))
+    a = math.radians(face(x, y, fx))
+    K.lamp(f"HOLD{i}", x + math.cos(a) * 12, y + math.sin(a) * 12, 3.4, (0, 255, 80))
+# DRAW: centre, low, wide open; kicks out toward the left wall (caught 100% in the lab)
+K.scoop("DRAW", cx, 214, 118, 380, r=10)
+K.lamp("DRAW", cx, 234, 5.0, (255, 60, 60))
+# left spinner lane (an orbit for the right flipper)
+K.guide([(36, 126), (36, 214)], M_METAL)
+K.spinner("SPIN", 26, 172, 16, -90)
+K.lamp("SPIN", 26, 200, 3.2, (60, 200, 255))
+K.wall_kickers()
 # bet multiplier ladder + royal lamp
 for k in range(5):
     K.lamp(f"BET{k}", cx - 32 + k * 16, 300, 3.6, (255, 170, 40))
@@ -58,9 +71,9 @@ def art(cv, h, mat):
     mat[gold_line] = bake.GOLDPRINT
 
 
-K.glyphs("\u2660", cx - 52, 206, 30, (96, 14, 98))
-K.glyphs("\u2665", cx + 52, 206, 30, (96, 14, 98))
-K.glyphs("\u2666", cx, 104, 18, (96, 14, 98))
+K.glyphs("\u2660", cx - 40, 196, 22, (96, 14, 98))
+K.glyphs("\u2665", cx + 40, 232, 22, (96, 14, 98))
+K.glyphs("\u2666", cx, 164, 16, (96, 14, 98))
 K.glyphs("\u2663", cx, 280, 16, (96, 14, 98))
 
 
@@ -69,7 +82,7 @@ pays = [("ROYAL FLUSH", "250"), ("STRAIGHT FLUSH", "50"), ("FOUR OF A KIND", "25
         ("FLUSH", "6"), ("STRAIGHT", "4"), ("THREE OF A KIND", "3"), ("TWO PAIR", "2"), ("JACKS OR BETTER", "1")]
 K.text("ROYAL DRAW", cx, 324, 9, GOLD)
 K.text("JACKS OR BETTER", cx, 360, 4.5, GOLD)
-K.text("HIT A CARD TO HOLD  SHOOT DRAW", cx, 228, 3.6, (230, 210, 170))
+K.text("HIT A CARD TO HOLD  SHOOT DRAW", cx, 252, 3.6, (230, 210, 170))
 
 lights = [
     bake.Light((cx, 150, 170), (1.0, 0.88, 0.7), 1.1, cone=(0, 0, -1), cone_pow=4.0),

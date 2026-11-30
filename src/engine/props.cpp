@@ -144,8 +144,9 @@ static void drawPin(Surface &s, const CameraRig &cam, const PropDraw &p) {
     if (!proj(cam, p.x, p.y, 0, sx, sy, sc)) return;
     if (!proj(cam, p.x, p.y, H, tx, ty, tsc)) return;
     float hgt = sy - ty;
+    const float PS = H / 20.0f;   // the profile below is drawn for a 20 px pin
     // contact shadow
-    gfx::glow(s, sx + 1, sy, 4.2f * sc, 1.8f * sc, -0.0f, 0, 0);
+    gfx::glow(s, sx + 1, sy, 4.2f * sc * PS, 1.8f * sc * PS, -0.0f, 0, 0);
     int yA = (int)floorf(ty), yB = (int)ceilf(sy);
     for (int y = yA; y < yB; y++) {
       if (y < s.y0 || y >= s.y0 + s.h || y < cam.vpTop) continue;
@@ -153,7 +154,7 @@ static void drawPin(Surface &s, const CameraRig &cam, const PropDraw &p) {
       // radius profile (world px): belly at 0.25, neck at 0.68, head at 0.86
       float r = 2.0f + 1.6f * expf(-sqr((u - 0.27f) / 0.2f)) - 0.9f * expf(-sqr((u - 0.68f) / 0.08f)) + 0.5f * expf(-sqr((u - 0.86f) / 0.07f));
       if (u > 0.93f) r *= sqrtf(fmaxf(0, 1 - sqr((u - 0.93f) / 0.07f)));
-      float rw = r * sc;
+      float rw = r * sc * PS;
       bool stripe = (u > 0.66f && u < 0.70f) || (u > 0.73f && u < 0.76f);
       float cxl = sx + (tx - sx) * u;
       int xa = clampi((int)floorf(cxl - rw), 0, SCR_W), xb = clampi((int)ceilf(cxl + rw), 0, SCR_W);
@@ -172,12 +173,13 @@ static void drawPin(Surface &s, const CameraRig &cam, const PropDraw &p) {
     // fallen: lying along p.ang
     float ca = cosf(p.ang), sa = sinf(p.ang);
     float ax, ay, bx, by, sc2;
-    if (!proj(cam, p.x - ca * 6, p.y - sa * 6, 2.5f, ax, ay, sc)) return;
-    if (!proj(cam, p.x + ca * 7, p.y + sa * 7, 2.5f, bx, by, sc2)) return;
-    thickLine(s, ax + 1, ay + 2, bx + 1, by + 2, 2.6f * sc, 0x0000);
-    thickLine(s, ax, ay, bx, by, 2.8f * sc, rgb565(236, 232, 224));
-    thickLine(s, lerpf(ax, bx, 0.62f), lerpf(ay, by, 0.62f), lerpf(ax, bx, 0.7f), lerpf(ay, by, 0.7f), 2.4f * sc, rgb565(200, 20, 30));
-    thickLine(s, ax, ay - 1, bx, by - 1, 0.8f * sc, rgb565(255, 255, 255));
+    const float PS = (p.h > 0 ? p.h : 20.0f) / 20.0f;
+    if (!proj(cam, p.x - ca * 6 * PS, p.y - sa * 6 * PS, 2.5f * PS, ax, ay, sc)) return;
+    if (!proj(cam, p.x + ca * 7 * PS, p.y + sa * 7 * PS, 2.5f * PS, bx, by, sc2)) return;
+    thickLine(s, ax + 1, ay + 2, bx + 1, by + 2, 2.6f * sc * PS, 0x0000);
+    thickLine(s, ax, ay, bx, by, 2.8f * sc * PS, rgb565(236, 232, 224));
+    thickLine(s, lerpf(ax, bx, 0.62f), lerpf(ay, by, 0.62f), lerpf(ax, bx, 0.7f), lerpf(ay, by, 0.7f), 2.4f * sc * PS, rgb565(200, 20, 30));
+    thickLine(s, ax, ay - 1, bx, by - 1, 0.8f * sc * PS, rgb565(255, 255, 255));
   }
 }
 

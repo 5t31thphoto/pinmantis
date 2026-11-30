@@ -75,8 +75,13 @@ class Kit:
         self.flips = [(pl[0], pl[1], 33, 6.0, 3.0, 30, -28), (pr[0], pr[1], 33, 6.0, 3.0, 150, 208)]
         slope_y = H - 108
         self.seg((XL, top_y), (XL, slope_y), M_RAIL)
-        self.seg((XL, slope_y), (pl[0] - 6, pl[1] - 7), M_METAL, 1.2)
-        self.seg((pl[0] - 6, pl[1] - 7), (pl[0] - 10, pl[1] + 10), M_RAIL)
+        # the inlane guide ends right above the flipper pivot: a held flipper cradles the ball on
+        # its rubber 5 px out from the pivot, so dropping it rolls the ball down the flipper
+        # (measured: mid-flipper in ~0.4 s) for drop-and-flip aiming. Ending it short of the pivot
+        # perched the ball on the pivot cap, where it stayed when the flipper dropped.
+        self.seg((XL, slope_y), (pl[0], pl[1] - 10), M_METAL, 1.2)
+        self.seg((pl[0], pl[1] - 10), (pl[0] - 6, pl[1] - 6), M_RAIL)
+        self.seg((pl[0] - 6, pl[1] - 6), (pl[0] - 10, pl[1] + 10), M_RAIL)
         self.seg((pl[0] - 10, pl[1] + 10), (pl[0] + 22, H + 6), M_RAIL)
         if self.lane:
             LI, LO = self.LI, self.LO
@@ -93,8 +98,9 @@ class Kit:
         else:
             self.seg((XR, top_y), (XR, slope_y), M_RAIL)
             self.laneX = -1
-        self.seg((XR, slope_y), (pr[0] + 6, pr[1] - 7), M_METAL, 1.2)
-        self.seg((pr[0] + 6, pr[1] - 7), (pr[0] + 10, pr[1] + 10), M_RAIL)
+        self.seg((XR, slope_y), (pr[0], pr[1] - 10), M_METAL, 1.2)
+        self.seg((pr[0], pr[1] - 10), (pr[0] + 6, pr[1] - 6), M_RAIL)
+        self.seg((pr[0] + 6, pr[1] - 6), (pr[0] + 10, pr[1] + 10), M_RAIL)
         self.seg((pr[0] + 10, pr[1] + 10), (pr[0] - 22, H + 6), M_RAIL)
         # floor polygons
         top = [(x, y) for (x, y) in arc((cxa, top_y), ra, 180, 360, 48)]
@@ -102,8 +108,8 @@ class Kit:
         main = top + [(right_x, top_y)]
         if self.lane:
             main += [(self.LO, H + 4), (self.LI, H + 4), (self.LI, top_y + 32), (XR, top_y + 40)]
-        main += [(XR, slope_y), (pr[0] + 6, pr[1] - 7), (pr[0] + 10, pr[1] + 10), (pr[0] - 22, H + 4),
-                 (pl[0] + 22, H + 4), (pl[0] - 10, pl[1] + 10), (pl[0] - 6, pl[1] - 7), (XL, slope_y)]
+        main += [(XR, slope_y), (pr[0], pr[1] - 10), (pr[0] + 6, pr[1] - 6), (pr[0] + 10, pr[1] + 10), (pr[0] - 22, H + 4),
+                 (pl[0] + 22, H + 4), (pl[0] - 10, pl[1] + 10), (pl[0] - 6, pl[1] - 6), (pl[0], pl[1] - 10), (XL, slope_y)]
         self.floor.append(main)
         self.pivots = (pl, pr)
 
@@ -157,6 +163,21 @@ class Kit:
     def guide(self, pts, mat=M_METAL, rad=1.3, height=5.0):
         self.poly(pts, mat, rad)
         self.ops.append(("guide", pts, rad, height))
+
+    def kicker(self, a, b):
+        """A short rubber kicker (it fires, like a slingshot band)."""
+        self.seg(a, b, M_SLING, 2.4)
+        self.ops.append(("kicker", a, b))
+
+    def wall_kickers(self, y=300, length=30):
+        """The measured ball-saver (tools/study): a short kicker leaning off each side wall,
+        high enough above the flippers to block no aimed shot. Cuts loose-ball drains ~12 points."""
+        # steep (70 degrees), so it kicks a ball coming down the wall across toward the middle
+        # rather than back up the wall (a shallow kicker under a wall lane can loop the ball)
+        dx, dy = length * 0.34, length * 0.94
+        xl, xr = self.XL + 13, self.XR - 13
+        self.kicker((xl, y), (xl + dx, y + dy))
+        self.kicker((xr, y), (xr - dx, y + dy))
 
     def post(self, x, y, r=3.0, mat=M_POST):
         self.seg((x, y), (x, y), mat, r)
@@ -270,6 +291,11 @@ class Kit:
                 _, pts, rad, height = op
                 for i in range(len(pts) - 1):
                     cv.stamp_capsule(h, mat, pts[i], pts[i + 1], rad + 0.2, height, bake.CHROME)
+            elif k == "kicker":
+                _, a, b = op
+                cv.stamp_capsule(h, mat, a, b, 2.7, 6.0, bake.RUBBER)
+                for q in (a, b):
+                    cv.stamp_post(h, mat, q, 1.5, 10, bake.BRASS)
             elif k == "post":
                 _, x, y, r = op
                 cv.stamp_capsule(h, mat, (x, y), (x, y), r, 5.5, bake.RUBBER)

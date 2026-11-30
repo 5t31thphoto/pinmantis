@@ -23,25 +23,53 @@ cx = K.cx
 JADE = (40, 200, 140)
 GOLD = (232, 182, 70)
 
-# the colossal head: a carved block, the scoop in its mouth
-head = [(cx - 26, 72), (cx + 26, 72), (cx + 30, 86), (cx + 26, 110), (cx + 14, 118), (cx - 14, 118), (cx - 26, 110), (cx - 30, 86)]
-K.wall_block(head, M_STONE, height=16, material=bake.STONE)
-K.scoop("HEAD", cx, 130, 90, 680)
-K.lamp("HEAD", cx, 146, 4.5, (255, 190, 60))
-# glyph stones (drop targets)
-for i in range(5):
-    x = 52 + i * 24
-    K.drop(f"GLYPH{i}", x, 206, 15, 90)
-    K.lamp(f"GLYPH{i}", x, 220, 3.2, JADE)
-# bridge ramp (left), labyrinth ramp (right)
-bridge = [(46, 182, 0), (40, 150, 10), (40, 116, 18), (54, 86, 22), (78, 70, 22)]
-K.ramp("BRIDGE", (48, 190), -90, bridge, (260, 360), color=(150, 120, 80), min_speed=400)
-K.lamp("BRIDGE", 48, 236, 4.2, (255, 140, 40))
-maze = [(172, 190, 0), (178, 156, 10), (180, 120, 18), (168, 88, 22), (146, 72, 22)]
-K.ramp("MAZE", (172, 198), -90, maze, (-240, 380), color=(60, 210, 150), min_speed=400)
-K.lamp("MAZE", 172, 236, 4.6, JADE)
-K.bumper("B0", cx - 26, 168, 9, cap=JADE, ring=(200, 190, 160))
-K.bumper("B1", cx + 26, 168, 9, cap=JADE, ring=(200, 190, 160))
+# Layout from tools/study/PLAYBOOK.md (every shot sits on a measured shot line):
+#  * the stone head's mouth (the scoop) is the centre shot, open and in front of everything
+#  * BRIDGE: a left ramp mouth on the right flipper's cross line (76-82% avg). It climbs the left
+#    side, crosses the top of the ruins as a stone bridge and comes down the right side onto the
+#    right inlane, slow enough to trap (a repeatable ramp loop)
+#  * MAZE: the right ramp mouth on the left flipper's cross line; it drops the ball into the
+#    jungle bumpers, or into the labyrinth when the glyphs have opened it
+#  * glyph stones: a 3-bank low left (right flipper) and a 2-bank low right (left flipper), side
+#    banks being the safe ones to hit (9% drain after a hit, measured)
+#  * jungle pop bumpers up top left: the safe, lively spot, fed by the MAZE ramp
+#  * the boulder rolls across the ruins in front of the head: a timed shot
+#  * wall kickers save the balls that come down the walls
+
+
+def face(x, y, fx):
+    return math.degrees(math.atan2(398 - y, fx - x))
+
+
+def toward(x, y, fx):
+    """entry direction (deg) of a mouth at x,y for a shot from the flipper sweet spot at fx"""
+    return math.degrees(math.atan2(y - 398, x - fx))
+
+
+head = [(cx - 26, 94), (cx + 26, 94), (cx + 31, 110), (cx + 27, 138), (cx + 14, 148), (cx - 14, 148), (cx - 27, 138), (cx - 31, 110)]
+K.wall_block(head, M_STONE, height=17, material=bake.STONE)
+K.scoop("HEAD", cx, 160, 62, 380, r=10)
+K.lamp("HEAD", cx, 178, 4.5, (255, 190, 60))
+# glyph stones: 3-bank low left, 2-bank low right, each stone facing its flipper
+GLY = [(50, 246, 120), (60, 228, 120), (70, 210, 120), (152, 214, 96), (164, 232, 96)]
+for i, (x, y, fx) in enumerate(GLY):
+    K.drop(f"GLYPH{i}", x, y, 14, face(x, y, fx))
+    a = math.radians(face(x, y, fx))
+    K.lamp(f"GLYPH{i}", x + math.cos(a) * 11, y + math.sin(a) * 11, 3.0, JADE)
+# the bridge ramp: up the left, over the top, down the right to the right inlane
+bridge = [(40, 172, 0), (32, 140, 10), (36, 104, 18), (56, 74, 24), (90, 56, 28), (130, 54, 28), (166, 70, 24),
+          (186, 104, 18), (193, 170, 10), (191, 342, 4)]
+K.ramp("BRIDGE", (42, 178), toward(42, 178, 120), bridge, (-50, 220), color=(150, 120, 80), min_speed=360)
+K.lamp("BRIDGE", 52, 204, 4.2, (255, 140, 40))
+# the labyrinth ramp: up the right side, then into the jungle (or the maze when it's open)
+maze = [(176, 172, 0), (184, 140, 10), (180, 112, 16), (164, 92, 20), (140, 84, 20)]
+K.ramp("MAZE", (174, 178), toward(174, 178, 96), maze, (-260, 120), color=(60, 210, 150), min_speed=360)
+K.lamp("MAZE", 164, 204, 4.6, JADE)
+# jungle pop bumpers, top left
+K.bumper("B0", 52, 102, 9, cap=JADE, ring=(200, 190, 160))
+K.bumper("B1", 82, 84, 9, cap=JADE, ring=(200, 190, 160))
+K.bumper("B2", 70, 126, 9, cap=JADE, ring=(200, 190, 160))
+K.wall_kickers()
 for k in range(4):
     K.lamp(f"RELIC{k}", cx - 24 + k * 16, 300, 3.4, GOLD)
 
@@ -56,8 +84,8 @@ def art(cv, h, mat):
     h[grout] -= 0.9
     cv.pcol[grout] = bake.srgb_to_lin((70, 64, 52))
     mat[grout] = bake.PAINTC
-    # the boulder's channel across the upper ruins
-    ch = floor & (np.abs((cv.Y - 150) - (cv.X - 200) * -0.25) < 7) & (cv.X > 40) & (cv.X < 196)
+    # the boulder's channel across the ruins, in front of the head
+    ch = floor & (np.abs((cv.Y - 196) - (cv.X - 186) * -0.06) < 7) & (cv.X > 34) & (cv.X < 190)
     h[ch] -= 1.6
     # vines creeping in from the walls
     rng = np.random.default_rng(5)
@@ -81,10 +109,10 @@ def art(cv, h, mat):
                 mat[lm] = bake.JADE
                 cv.pcol[lm] = bake.srgb_to_lin((50, 120, 40))
     # carved face on the stone head
-    for (ex, ey) in ((cx - 10, 90), (cx + 10, 90)):
-        m = cv.mask_circle(ex, ey, 3.5)
+    for (ex, ey) in ((cx - 11, 112), (cx + 11, 112)):
+        m = cv.mask_circle(ex, ey, 3.8)
         h[m] -= 1.5
-    lip = cv.mask_polys([[(cx - 12, 104), (cx + 12, 104), (cx + 9, 109), (cx - 9, 109)]])
+    lip = cv.mask_polys([[(cx - 13, 132), (cx + 13, 132), (cx + 10, 138), (cx - 10, 138)]])
     h[lip] -= 1.2
     # jade inlay: the tree of life medallion on the lower playfield
     ring = floor & (np.abs(cv.radius(cx, 330) - 30) < 1.0)
@@ -93,7 +121,7 @@ def art(cv, h, mat):
 
 K.glyphs("☀", cx, 330, 26, (60, 150, 110))
 K.text("LEGEND OF THE MANTIS", cx, 368, 5.4, GOLD)
-K.text("SEEK THE PLATES", cx, 250, 4.0, (200, 180, 130))
+K.text("SEEK THE PLATES", cx, 268, 4.0, (200, 180, 130))
 
 lights = [
     bake.Light((cx - 40, 110, 180), (1.0, 0.92, 0.75), 1.5, cone=(0.2, 0.1, -1), cone_pow=3.0),   # shafts of sun

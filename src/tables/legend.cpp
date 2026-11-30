@@ -37,6 +37,7 @@ class LegendTable : public TableKit {
   const char *name() const override { return "LEGEND OF THE MANTIS"; }
 
   void setup(App &app) override {
+    app.synth.setTable(TV_STONE);
     look.nLights = 3;
     look.lights[0] = {v3(68, 110, 180), 1.0f, 0.92f, 0.75f, 1.2f};
     look.lights[1] = {v3(158, 280, 170), 0.95f, 0.9f, 0.7f, 0.85f};
@@ -94,7 +95,7 @@ class LegendTable : public TableKit {
         app.sound(S_JINGLE_AWARD, 0.9f);
         glyphResetAt = app.now() + 1500;
       }
-    } else if (e == LEGEND_E_B0 || e == LEGEND_E_B1) app.addScore(150);
+    } else if (e == LEGEND_E_B0 || e == LEGEND_E_B1 || e == LEGEND_E_B2) app.addScore(150);
   }
 
   void onScoop(App &app, int e, int ball) override {
@@ -165,7 +166,7 @@ class LegendTable : public TableKit {
     if (!boulderOn && now >= boulderAt) { boulderOn = true; boulderT = 0; app.sound(S_DRAIN, 0.6f); }
     if (boulderOn) {
       boulderT += dt * 0.42f;
-      float x = lerpf(196, 40, boulderT), y = 150 - (x - 200) * -0.25f;
+      float x = lerpf(186, 34, boulderT), y = 196 + (x - 186) * -0.06f;   // across the ruins, in front of the head
       float dist = 74.0f * dt * 0.42f / 0.42f;
       rollBoulder(x - boulderX, y - boulderY);
       boulderX = x; boulderY = y;
@@ -196,7 +197,7 @@ class LegendTable : public TableKit {
     if (bridgeDownUntil && s.nProps < SNAP_PROPS) {   // rubble where the bridge stood
       PropDraw &pr = s.props[s.nProps++];
       memset(&pr, 0, sizeof(pr));
-      pr.type = PR_BOX; pr.x = 46; pr.y = 176; pr.w = 14; pr.d = 10; pr.h = 6; pr.ang = 0.4f;
+      pr.type = PR_BOX; pr.x = 40; pr.y = 176; pr.w = 14; pr.d = 10; pr.h = 6; pr.ang = 0.4f;
       pr.col = rgb565(150, 136, 110); pr.col2 = rgb565(90, 80, 64);
     }
     snprintf(s.info, sizeof(s.info), "RELICS %d OF 4", relics);
@@ -221,7 +222,7 @@ class LegendTable : public TableKit {
     memset(&bd, 0, sizeof(bd));
     bd.x = m.bx; bd.y = m.by; bd.z = m.bz; bd.r = 4.6f;
     memcpy(bd.rot, m.rot, sizeof(bd.rot));
-    bd.style = BS_CHROME; bd.fade = m.bz < 0 ? (uint8_t)clampi((int)(255 + m.bz * 40), 0, 255) : 255; bd.shrink = 255; bd.shadow = m.bz > 0;
+    bd.style = BS_JADE; bd.fade = m.bz < 0 ? (uint8_t)clampi((int)(255 + m.bz * 40), 0, 255) : 255; bd.shrink = 255; bd.shadow = m.bz > 0;
     SceneLook L = look;
     L.nLights = 1;
     L.lights[0] = {v3(MIW * 0.3f, -20, 200), 1.0f, 0.92f, 0.75f, 1.3f};
@@ -331,7 +332,7 @@ class LegendTable : public TableKit {
       }
     mp.buildGrid();
     mp.gravity = 0;
-    mp.rollDecelFree = 30;
+    mp.rollDecelFree = 70;      // a heavy marble on stone: it rolls, then settles
     mazeBall = mp.addBall(CELL * 0.5f, CELL * 0.5f, 4.6f, false);
   }
 
@@ -409,6 +410,8 @@ class LegendTable : public TableKit {
     paintMaze();
     ms.active = 1; ms.phase = 0; ms.tLeft = 30.0f; ms.bz = 4.6f;
     phaseT = 0;
+    // however the player is holding the device right now is "level"
+    neutralX = lastIn.tiltValid ? lastIn.tiltX : 0; neutralY = lastIn.tiltValid ? lastIn.tiltY : 0;
     app.message("THE LABYRINTH", "TILT TO ROLL", 2000, 2);
     app.sound(S_JINGLE_START, 0.8f);
   }
@@ -417,9 +420,15 @@ class LegendTable : public TableKit {
     // tilt drives the maze's gravity; without an accelerometer the flippers tilt it
     float gx = 0, gy = 0;
     PlayIn pi = lastIn;
-    if (pi.tiltValid) { gx = clampf(pi.tiltX, -0.6f, 0.6f) * 700.0f; gy = clampf(pi.tiltY, -0.6f, 0.6f) * 700.0f; }
-    else { gx = (pi.right ? 320.0f : 0) - (pi.left ? 320.0f : 0); gy = (pi.left && pi.right) ? -280.0f : 160.0f; }
-    ms.tiltX = gx / 700.0f; ms.tiltY = gy / 700.0f;
+    if (pi.tiltValid) {
+      // tilt from where the player held it when the labyrinth opened, in g; a small dead
+      // zone so a steady hand rests, then a strong, linear response (a real marble on a tray)
+      float tx = pi.tiltX - neutralX, ty = pi.tiltY - neutralY;
+      auto dz = [](float v) { return v > 0.025f ? v - 0.025f : (v < -0.025f ? v + 0.025f : 0.0f); };
+      gx = clampf(dz(tx), -0.45f, 0.45f) * 1700.0f;
+      gy = clampf(dz(ty), -0.45f, 0.45f) * 1700.0f;
+    } else { gx = (pi.right ? 420.0f : 0) - (pi.left ? 420.0f : 0); gy = (pi.left && pi.right) ? -360.0f : 200.0f; }
+    ms.tiltX = clampf(gx / 765.0f, -1, 1); ms.tiltY = clampf(gy / 765.0f, -1, 1);
     if (ms.phase == 0) {
       Ball &b = mp.balls[mazeBall];
       b.vx += gx * dt; b.vy += gy * dt;
@@ -450,7 +459,7 @@ class LegendTable : public TableKit {
         if (tableBall >= 0 && app.phys.balls[tableBall].alive) {
           Ball &b = app.phys.balls[tableBall];
           b.frozen = false; b.tag = 0;
-          b.x = 146; b.y = 74; b.z = b.r; b.vx = -240; b.vy = 380;
+          b.x = 120; b.y = 76; b.z = b.r; b.vx = -220; b.vy = 160;   // out into the jungle bumpers
         }
         tableBall = -1;
       }
@@ -459,6 +468,7 @@ class LegendTable : public TableKit {
 
  public:
   PlayIn lastIn;
+  float neutralX = 0, neutralY = 0;
   void tick(App &app, float dt, const PlayIn &in) override {
     lastIn = in;
     PlayIn pass = in;

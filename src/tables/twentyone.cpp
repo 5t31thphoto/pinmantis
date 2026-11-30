@@ -37,6 +37,7 @@ class TwentyOneTable : public TableKit {
   const char *name() const override { return "TWENTY-ONE"; }
 
   void setup(App &app) override {
+    app.synth.setTable(TV_CASINO);
     look.nLights = 3;
     look.lights[0] = {v3(108, 150, 170), 1.0f, 0.88f, 0.7f, 1.0f};
     look.lights[1] = {v3(108, 300, 170), 1.0f, 0.85f, 0.7f, 0.75f};
@@ -145,7 +146,7 @@ class TwentyOneTable : public TableKit {
       PropDraw &pr = s.props[s.nProps++];
       memset(&pr, 0, sizeof(pr));
       pr.type = PR_CARD;
-      pr.x = 108 - (dn - 1) * 8.0f + i * 16.0f; pr.y = 106; pr.w = 14; pr.h = 19; pr.ang = 0.35f;
+      pr.x = 76 - (dn - 1) * 9.0f + i * 18.0f; pr.y = 104; pr.w = 18; pr.h = 25; pr.ang = 0.35f;   // the dealer's side, left of the wheel
       pr.a = (uint8_t)(dc[i] % 13); pr.b = (uint8_t)(dc[i] / 13 % 4);
       pr.c = (i == 1 && phase == 0) ? 0 : 1;
       pr.col2 = rgb565(120, 10, 24);
@@ -157,14 +158,17 @@ class TwentyOneTable : public TableKit {
         PropDraw &pr = s.props[s.nProps++];
         memset(&pr, 0, sizeof(pr));
         pr.type = PR_CARD;
-        pr.x = base - (pn[h] - 1) * 7.0f + i * 14.0f; pr.y = 262; pr.w = 14; pr.h = 19; pr.ang = 0.35f;
+        pr.x = base - (pn[h] - 1) * 9.0f + i * 18.0f; pr.y = 262; pr.w = 18; pr.h = 25; pr.ang = 0.35f;
         pr.a = (uint8_t)(pc[h][i] % 13); pr.b = (uint8_t)(pc[h][i] / 13 % 4);
         pr.c = (uint8_t)(1 | (hands == 2 && h == act && phase == 0 ? 2 : 0));
       }
     }
     snprintf(s.info, sizeof(s.info), "YOU %d  DLR %d", value(pc[act], pn[act]) % 100, (phase == 0 ? value(dc, 1) : value(dc, dn)) % 100);
-    if (hands == 2) snprintf(s.info2, sizeof(s.info2), "HAND %d OF 2", act + 1);
-    else snprintf(s.info2, sizeof(s.info2), "STREAK x%d", streak < 1 ? 1 : streak);
+    // always say what the shots do right now
+    if (rl.active) snprintf(s.info2, sizeof(s.info2), "ROULETTE %s", betBlack ? "BLACK" : "RED");
+    else if (phase == 0 && hands == 2) snprintf(s.info2, sizeof(s.info2), "HAND %d  SPIN HIT", act + 1);
+    else if (phase == 0) snprintf(s.info2, sizeof(s.info2), "SPIN HIT SCOOP STAND");
+    else snprintf(s.info2, sizeof(s.info2), "DEALER PLAYS");
     // roulette state for the renderer
     RouletteSnap rs = rl;
     memcpy(s.blob, &rs, sizeof(rs));
@@ -376,7 +380,7 @@ class TwentyOneTable : public TableKit {
         if (rlBall >= 0 && app.phys.balls[rlBall].alive) {
           Ball &b = app.phys.balls[rlBall];
           b.frozen = false; b.tag = 0;
-          b.x = 150; b.y = 92; b.z = b.r; b.vx = -280; b.vy = 520;
+          b.x = 150; b.y = 98; b.z = b.r; b.vx = -200; b.vy = 380;   // out of the wheel, down toward the left wall
         }
         rlBall = -1;
       }

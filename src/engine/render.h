@@ -70,7 +70,7 @@ struct SceneLook {
   uint16_t flipBody = 0xFFFF, flipRubber = 0x2104, flipEdge = 0xFFFF;
 };
 
-enum BallStyle : uint8_t { BS_CHROME = 0, BS_CUE, BS_POOL, BS_STONE, BS_BOWL, BS_GOLF };
+enum BallStyle : uint8_t { BS_CHROME = 0, BS_CUE, BS_POOL, BS_STONE, BS_BOWL, BS_GOLF, BS_JADE };
 
 // table props: dynamic 3D objects drawn with the balls
 enum PropType : uint8_t { PR_BOX = 1, PR_CARD, PR_PIN, PR_PIX, PR_BLADES, PR_SPIN, PR_RING, PR_POST, PR_GLOW };
@@ -102,6 +102,10 @@ class DeckRenderer {
   void render(Surface &s, const CameraRig &cam) const;
  private:
   uint16_t outside(const CameraRig &cam, V3 d) const;
+  // what a ray beyond the deck hits: kind 1 side wall, 2 side wall beyond the deck ends,
+  // 3 back wall, 0 the room; u = position in that surface's colour ramp (0..63 or 0..256)
+  int outsideAt(const CameraRig &cam, V3 d, float &u) const;
+  uint16_t outsideCol(int kind, float u) const;
   uint16_t wallLut[64];
   uint16_t roomTop, roomBot;
   float wallH = 34;

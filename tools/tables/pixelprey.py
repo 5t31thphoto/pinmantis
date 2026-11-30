@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""PIXEL PREY - a classic-arcade table that spawns as a different arcade game.
+"""PIXEL PREY - an arcade game played with a pinball.
 
-The arena under the arch hosts the game of the day: INVADERS, BRICKS,
-SEGMENT (centipede through mushrooms) or ROCKS (splitting asteroids).
+The arcade game IS the table: the arena fills the whole playfield from under the arch down to
+the ground line just above the flippers, with nothing between the flippers and the game.
+Each game spawns as INVADERS, BRICKS, SEGMENT (centipede through mushrooms) or ROCKS.
 Black glass playfield, neon trim, printed CRT grid.
 """
 import os
@@ -17,18 +18,15 @@ from tablekit import Kit, M_METAL  # noqa: E402
 K = Kit("pixelprey", lane=True)
 K.shell(top_y=118)
 cx = K.cx
-AR = (38, 50, 188, 232)   # arena x0, y0, x1, y1
+AR = (22, 34, 194, 332)   # arena x0, y0, x1, y1: the whole playfield above the launch window
 
-K.guide([(AR[0], 150), (AR[0], AR[3])], M_METAL)          # arena left rail
-K.guide([(AR[2], 168), (AR[2], AR[3] - 30)], M_METAL)     # arena right rail
-K.spinner("POWER", 26, 196, 14, -90)
-K.lamp("POWER", 26, 222, 3.2, (0, 255, 0))
-K.bumper("B0", 62, 266, 9, cap=(0, 255, 0), ring=(20, 20, 24))
-K.bumper("B1", 154, 266, 9, cap=(255, 0, 200), ring=(20, 20, 24))
+# nothing in the arena but the game; the cabinet's own pieces stay below the ground line
+K.wall_kickers(y=296, length=28)
 for k in range(4):
-    K.lamp(f"LIFE{k}", cx - 24 + k * 16, 300, 3.2, (0, 255, 0))
-K.lamp("BONUS", cx, 322, 6.5, (255, 0, 200))
-K.lamp("WAVE", cx, 246, 4.0, (0, 220, 255))
+    K.lamp(f"LIFE{k}", cx - 24 + k * 16, 344, 3.0, (0, 255, 0))
+K.lamp("POWER", cx - 52, 344, 3.0, (255, 220, 0))
+K.lamp("BONUS", cx + 52, 344, 3.4, (255, 0, 200))
+K.lamp("WAVE", cx, 26, 3.4, (0, 220, 255))
 
 
 def art(cv, h, mat):
@@ -43,13 +41,11 @@ def art(cv, h, mat):
     cv.pcol[ground] = bake.srgb_to_lin((0, 255, 0))
     # neon trim around the lower playfield
     for off, col in ((0.0, (0, 255, 0)), (2.2, (255, 0, 200))):
-        trim = floor & (np.abs(cv.radius(cx, 330) - (64 - off)) < 0.5) & (cv.Y > 300)
+        trim = floor & (np.abs(cv.radius(cx, 372) - (64 - off)) < 0.5) & (cv.Y > 336)
         cv.pcol[trim] = bake.srgb_to_lin(col)
 
 
-K.text("PIXEL PREY", cx, 344, 10, (0, 255, 0), font="/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf")
-K.text("INSERT COIN", cx, 358, 4.5, (255, 0, 200), font="/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf")
-K.text("1UP", 40, 248, 4.5, (0, 220, 255), font="/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf")
+K.text("PIXEL PREY", cx, 360, 7, (0, 255, 0), font="/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf")
 
 lights = [
     bake.Light((cx, 140, 170), (0.85, 0.95, 1.0), 1.4, cone=(0, 0, -1), cone_pow=3.5),

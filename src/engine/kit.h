@@ -94,6 +94,7 @@ class TableKit : public Table {
   bool inLane = false, leftLane = false;
   float pull = 0;
   uint32_t saveUntil = 0, serveAt = 0;
+  bool saveSpent = false;     // one ball save per ball, like a real machine
   bool dropPending = false;      // no-plunger tables: ball waits for B
   int mainBall = -1;
   uint16_t flipCount = 0;

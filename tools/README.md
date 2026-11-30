@@ -42,6 +42,11 @@ This runs the real engine and tables with scripted touches and an autoplay flipp
 6. Hills, bunker rims and pond edges never beat the table's slope on open ground, so no hollow
    can hold a ball. Water only costs a stroke, and sand slows the ball but never stops it.
 
+## Flow study and test lab
+- `tools/study/build.sh && tools/study/study tools/out/study && python3 tools/study/report.py`: the first flow study (bare table, loose-ball flow, single-obstacle sweeps). Notes: `tools/study/STUDY.md`.
+- `tools/study/build_lab.sh && tools/study/lab tools/out/lab [experiment]`: the test lab. It is a configurable test table on the real engine with a player model (cradle aim, live flips, plunges, human timing error). Experiments: physics, aim, entrances, orbits, combos, skill, bumpers, scoops, banks, returns, checker. `python3 tools/study/lab_report.py` draws the aim atlas.
+- `tools/study/PLAYBOOK.md`: the design playbook built from the lab's numbers. Every table is checked against it with `lab ... checker`.
+
 ## Brand
 - `python3 tools/brand/mascotgen.py`: MantisCore mascot (`tools/brand/mascot.png`) -> `src/gen/mascot.h`
 - `python3 tools/brand/wordmark.py`: dot-matrix PINMANTIS wordmark -> `website/img/wordmark.svg`

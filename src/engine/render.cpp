@@ -232,39 +232,44 @@ void DeckRenderer::prepare(const SceneLook &L) {
   roomBot = rgbf(L.roomR * 2.2f, L.roomG * 2.2f, L.roomB * 2.2f);
 }
 
-uint16_t DeckRenderer::outside(const CameraRig &cam, V3 d) const {
+int DeckRenderer::outsideAt(const CameraRig &cam, V3 d, float &u) const {
   const V3 &C = cam.C;
   float best = 1e9f;
-  uint16_t col = 0;
-  // side walls
+  int kind = 0;
   if (d.x < -1e-5f || d.x > 1e-5f) {
     float t = ((d.x < 0 ? 0.0f : (float)W) - C.x) / d.x;
     if (t > 0) {
       float z = C.z + t * d.z, y = C.y + t * d.y;
       if (z >= 0 && z <= wallH && y > -wallH && y < H + 40) {
         best = t;
-        int zi = clampi((int)(z / wallH * 63.0f), 0, 63);
-        col = wallLut[zi];
-        if (y < 0 || y > H) col = mul565(col, 150);
+        u = z / wallH * 63.0f;
+        kind = (y < 0 || y > H) ? 2 : 1;
       }
     }
   }
-  // back wall (y = 0)
   if (d.y < -1e-5f) {
     float t = -C.y / d.y;
     if (t > 0 && t < best) {
       float z = C.z + t * d.z, x = C.x + t * d.x;
-      if (z >= 0 && z <= wallH * 2.2f && x >= 0 && x <= W) {
-        best = t;
-        int zi = clampi((int)(z / (wallH * 2.2f) * 63.0f), 0, 63);
-        col = mul565(wallLut[zi], 170);
-      }
+      if (z >= 0 && z <= wallH * 2.2f && x >= 0 && x <= W) { best = t; u = z / (wallH * 2.2f) * 63.0f; kind = 3; }
     }
   }
-  if (best < 1e8f) return col;
-  // room beyond the cabinet
-  float k = clampf(0.5f + d.z * 1.5f, 0, 1);
-  return blend565(roomBot, roomTop, (int)(k * 256));
+  if (kind) return kind;
+  u = clampf(0.5f + d.z * 1.5f, 0, 1) * 256.0f;
+  return 0;
+}
+
+uint16_t DeckRenderer::outsideCol(int kind, float u) const {
+  if (kind == 0) return blend565(roomBot, roomTop, (int)u);
+  int zi = clampi((int)u, 0, 63);
+  if (kind == 1) return wallLut[zi];
+  return mul565(wallLut[zi], kind == 2 ? 150 : 170);
+}
+
+uint16_t DeckRenderer::outside(const CameraRig &cam, V3 d) const {
+  float u;
+  int k = outsideAt(cam, d, u);
+  return outsideCol(k, u);
 }
 
 void DeckRenderer::render(Surface &s, const CameraRig &cam) const {
@@ -279,12 +284,29 @@ void DeckRenderer::render(Surface &s, const CameraRig &cam) const {
     for (int x0 = 0; x0 < SCR_W; x0 += 16) {
       V3 da = d0 + step * (float)x0;
       V3 db = d0 + step * (float)(x0 + 16);
+      bool deckSpan = false, offSpan = false;
+      int32_t fx = 0, fy = 0, sx = 0, sy = 0;
       if (da.z < -1e-4f && db.z < -1e-4f) {
         float ta = -C.z / da.z, tb = -C.z / db.z;
         float wxa = C.x + ta * da.x, wya = C.y + ta * da.y;
         float wxb = C.x + tb * db.x, wyb = C.y + tb * db.y;
-        int32_t fx = (int32_t)(wxa * 65536.0f), fy = (int32_t)(wya * 65536.0f);
-        int32_t sx = (int32_t)((wxb - wxa) * 4096.0f), sy = (int32_t)((wyb - wya) * 4096.0f);  // /16
+        bool ina = wxa >= 0 && wxa < W && wya >= 0 && wya < H, inb = wxb >= 0 && wxb < W && wyb >= 0 && wyb < H;
+        // both ends beyond the same edge of the deck: the whole span is wall or room
+        offSpan = (wxa < 0 && wxb < 0) || (wxa >= W && wxb >= W) || (wya < 0 && wyb < 0) || (wya >= H && wyb >= H);
+        if (!offSpan) {
+          deckSpan = true;
+          fx = (int32_t)(wxa * 65536.0f); fy = (int32_t)(wya * 65536.0f);
+          sx = (int32_t)((wxb - wxa) * 4096.0f); sy = (int32_t)((wyb - wya) * 4096.0f);  // /16
+          if (ina && inb) {
+            for (int x = x0; x < x0 + 16; x++) {
+              row[x] = deck[(fy >> 16) * W + (fx >> 16)];
+              fx += sx; fy += sy;
+            }
+            continue;
+          }
+        }
+      }
+      if (deckSpan) {
         for (int x = x0; x < x0 + 16; x++) {
           int ix = fx >> 16, iy = fy >> 16;
           if ((unsigned)ix < (unsigned)W && (unsigned)iy < (unsigned)H) row[x] = deck[iy * W + ix];
@@ -292,7 +314,23 @@ void DeckRenderer::render(Surface &s, const CameraRig &cam) const {
           fx += sx; fy += sy;
         }
       } else {
-        for (int x = x0; x < x0 + 16; x++) row[x] = outside(cam, d0 + step * (float)x);
+        // off the deck: walls and room vary smoothly, so evaluate the span's ends and
+        // interpolate when both hit the same surface (a quarter of the screen, per pixel, was
+        // the renderer's single biggest cost)
+        float ua, ub;
+        int ka = outsideAt(cam, da, ua), kb = outsideAt(cam, db, ub);
+        if (ka == kb) {
+          float du = (ub - ua) * (1.0f / 16.0f), u = ua + du * 0.5f;
+          if (ka == 1) {
+            for (int x = x0; x < x0 + 16; x++, u += du) row[x] = wallLut[clampi((int)u, 0, 63)];
+          } else {
+            uint16_t ca = outsideCol(ka, ua), cb = outsideCol(ka, ub);
+            if (ca == cb) { for (int x = x0; x < x0 + 16; x++) row[x] = ca; }
+            else for (int x = x0; x < x0 + 16; x++, u += du) row[x] = outsideCol(ka, u);
+          }
+        } else {
+          for (int x = x0; x < x0 + 16; x++) row[x] = outside(cam, d0 + step * (float)x);
+        }
       }
     }
   }
@@ -379,6 +417,17 @@ static void ballAlbedo(const BallDraw &b, float lx, float ly, float lz, float &r
     r = v * 1.05f; g = v; bl = v * 0.86f;
     if (fabsf(lz) < 0.12f && fabsf(sinf(lx * 6.0f + ly * 6.0f)) < 0.25f) { r *= 0.6f; g *= 0.6f; bl *= 0.6f; }
     gloss = 0.2f;
+    return;
+  }
+  if (b.style == BS_JADE) {
+    // a polished jade marble with dark veins and a gold inlay ring: you can see it roll
+    float vein = sinf(lx * 7.0f + sinf(ly * 5.0f + lz * 4.0f) * 2.5f);
+    float k = 0.5f + 0.5f * vein;
+    r = lerpf(0.05f, 0.18f, k); g = lerpf(0.30f, 0.62f, k); bl = lerpf(0.20f, 0.42f, k);
+    if (fabsf(vein) < 0.08f) { r *= 0.45f; g *= 0.5f; bl *= 0.5f; }
+    if (fabsf(lz) < 0.13f) { r = 0.85f; g = 0.62f; bl = 0.22f; gloss = 1.6f; return; }   // gold ring
+    if (sqr(lx) + sqr(ly) < 0.05f && lz > 0) { r = 0.9f; g = 0.7f; bl = 0.25f; }          // gold boss
+    gloss = 1.1f;
     return;
   }
   if (b.style == BS_GOLF) {
@@ -540,6 +589,22 @@ static inline float capDist(const Cap2 &c, float px, float py, float &t) {
   return sqrtf(qx * qx + qy * qy) - (c.ra + (c.rb - c.ra) * t);
 }
 
+// x range on screen row py that a capsule can touch (conservative)
+static inline bool capRow(const Cap2 &c, float py, float &x0, float &x1) {
+  float r = fmaxf(c.ra, c.rb) + 3.0f;
+  float y0 = c.ay, y1 = c.by;
+  if (py < fminf(y0, y1) - r || py > fmaxf(y0, y1) + r) return false;
+  float ta = 0, tb = 1;
+  if (fabsf(c.dy) > 1e-3f) {
+    ta = (py - r - y0) / c.dy; tb = (py + r - y0) / c.dy;
+    if (ta > tb) { float k = ta; ta = tb; tb = k; }
+    ta = clampf(ta, 0, 1); tb = clampf(tb, 0, 1);
+  }
+  float xa = c.ax + c.dx * ta, xb = c.ax + c.dx * tb;
+  x0 = fminf(xa, xb) - r; x1 = fmaxf(xa, xb) + r;
+  return true;
+}
+
 void drawFlipper(Surface &s, const CameraRig &cam, const FlipperDraw &f, const SceneLook &L) {
   const float H = 7.0f;
   float ca = cosf(f.ang), sa = sinf(f.ang);
@@ -570,7 +635,13 @@ void drawFlipper(Surface &s, const CameraRig &cam, const FlipperDraw &f, const S
   // light direction across the flipper top (screen space): highlight on the far edge
   for (int yy = ya; yy < yb; yy++) {
     uint16_t *p = s.px + (yy - s.y0) * SCR_W;
-    for (int xx = xa; xx < xb; xx++) {
+    // only walk the part of the row the flipper (or its shadow) can cover
+    float rx0 = 1e9f, rx1 = -1e9f, q0, q1;
+    if (capRow(top, yy + 0.5f, q0, q1)) { rx0 = fminf(rx0, q0); rx1 = fmaxf(rx1, q1); }
+    if (capRow(bot, yy + 0.5f, q0, q1)) { rx0 = fminf(rx0, q0); rx1 = fmaxf(rx1, q1); }
+    if (capRow(sh, yy + 0.5f, q0, q1)) { rx0 = fminf(rx0, q0); rx1 = fmaxf(rx1, q1); }
+    int xs = clampi((int)floorf(rx0), xa, xb), xe = clampi((int)ceilf(rx1), xa, xb);
+    for (int xx = xs; xx < xe; xx++) {
       float px = xx + 0.5f, py = yy + 0.5f, t;
       // soft shadow on the deck
       float ds = capDist(sh, px, py, t);

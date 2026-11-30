@@ -75,6 +75,8 @@ struct FrameSnap {
   uint8_t vol = 7, hap = 8;
   bool flip = false;
   bool fps = false;
+  uint8_t flipFeel = 1, slopeFeel = 1, rubberFeel = 1;
+  int8_t sel = 0;          // highlighted pause / game-over button
   uint32_t hi[TABLE_COUNT];
   // play input echo for tables that render it (tilt maze)
   float tiltX = 0, tiltY = 0;
@@ -108,6 +110,9 @@ struct Settings {
   uint8_t hap = 8;     // 0..10
   uint8_t flip = 0;
   uint8_t fps = 0;     // show the frame rate in the corner
+  // play feel (0 = soft/gentle/dead, 1 = standard, 2 = strong/steep/lively)
+  uint8_t flipFeel = 1, slopeFeel = 1, rubberFeel = 1;
+  uint8_t pad = 0;
 };
 
 class App {
@@ -149,6 +154,7 @@ class App {
   void overlayInput(const RawInput &in);
   void nudgeDetect(const RawInput &in);
   void saveAll();
+  void applyFeel();
 
   PlayIn pin;
   RawInput prev;
@@ -179,6 +185,8 @@ class App {
   uint32_t overAt = 0;
   bool newBest = false;
   int8_t overBtn = -1;
+  int8_t sel = 0;           // pause / game-over: highlighted button (A/C move, B picks)
+  float bHold = 0;          // seconds B has been held in play (long press = pause)
   uint8_t motorLast = 0;
   bool loadingPending = false;
   int pendingTable = -1;

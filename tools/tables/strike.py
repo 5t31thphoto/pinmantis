@@ -17,8 +17,8 @@ K = Kit("strike", lane=False)
 K.shell(top_y=118)
 cx = K.cx
 PIT_Y = 84
-HEAD = (cx, 156)
-SP, ROW = 18.0, 15.6
+HEAD = (cx, 172)
+SP, ROW = 26.0, 22.5   # big pins: about the ball's width across the belly
 pins = []
 for r in range(4):
     for j in range(r + 1):
@@ -54,7 +54,7 @@ def lane_art(cv, h, mat):
     seam = lane & (np.mod(cv.X - 34, 5.2) < 0.32)
     cv.pcol[seam] = cv.pcol[seam] * 0.72
     # lane oil: glossier down the middle, drier near the pins and the gutters
-    deck = lane & (cv.Y < 172) & (cv.Y > PIT_Y)
+    deck = lane & (cv.Y < 190) & (cv.Y > PIT_Y)
     cv.pcol[deck] = cv.pcol[deck] * 0.82
     gut = floor & (cv.Y < 290) & (cv.Y > PIT_Y) & ((cv.X <= 34) | (cv.X >= 206)) & (cv.X < K.XR - 20)
     mat[gut] = bake.PAINTC
@@ -64,7 +64,7 @@ def lane_art(cv, h, mat):
     mat[pit] = bake.HOLE
     h[pit] = -10.0 * np.clip((PIT_Y - cv.Y[pit]) / 20.0, 0.2, 1.0)
     for (px, py) in pins:
-        m = cv.mask_circle(px, py, 1.6)
+        m = cv.mask_circle(px, py, 2.4)
         mat[m] = bake.PEARL
     for k in range(7):
         ax = 50 + k * 23.3
@@ -90,7 +90,7 @@ for k in range(12):
     K.art_poly([(cx, 340), (cx + 78 * math.cos(a0), 340 + 30 * math.sin(a0)), (cx + 78 * math.cos(a1), 340 + 30 * math.sin(a1))],
                (52, 26, 70))
 K.text("STRIKE LANE", cx, 346, 7, (255, 240, 220))
-K.text("PIN DECK", cx, 182, 4, (90, 60, 40))
+K.text("PIN DECK", cx, 200, 4, (90, 60, 40))
 
 lights = [
     bake.Light((cx, 130, 170), (1.0, 0.9, 0.75), 1.6, cone=(0, 0.2, -1), cone_pow=5.0),

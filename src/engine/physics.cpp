@@ -12,20 +12,20 @@ void Physics::reset(int w, int h) {
   nColl = 0; nBalls = 0; nFlip = 0; nEvents = 0; nGrid = 0;
   field = nullptr; fieldCtx = nullptr;
   nudgeVX = nudgeVY = 0;
-  flipAccUp = 9500.0f; flipMaxUp = 44.0f;
+  flipAccUp = 7000.0f; flipMaxUp = 36.0f;
   // default material table
-  mats[M_CUSHION] = {0.78f, 0.10f, 0};
-  mats[M_RAIL]    = {0.42f, 0.12f, 0};
-  mats[M_METAL]   = {0.38f, 0.06f, 0};
-  mats[M_RUBBER]  = {0.72f, 0.18f, 0};
+  mats[M_CUSHION] = {0.72f, 0.12f, 0};
+  mats[M_RAIL]    = {0.46f, 0.12f, 0};
+  mats[M_METAL]   = {0.44f, 0.07f, 0};
+  mats[M_RUBBER]  = {0.60f, 0.20f, 0};
   mats[M_SLING]   = {0.62f, 0.12f, 330.0f};
   mats[M_GATE]    = {0.15f, 0.05f, 0};
-  mats[M_POST]    = {0.74f, 0.18f, 0};
+  mats[M_POST]    = {0.58f, 0.20f, 0};
   mats[M_BUMPER]  = {0.55f, 0.10f, 310.0f};
   mats[M_TARGET]  = {0.45f, 0.12f, 0};
   mats[M_STONE]   = {0.36f, 0.14f, 0};
-  mats[M_WOOD]    = {0.48f, 0.12f, 0};
-  mats[M_BRICK]   = {0.66f, 0.06f, 0};   // hard glazed brick: crisp rebound
+  mats[M_WOOD]    = {0.40f, 0.14f, 0};
+  mats[M_BRICK]   = {0.50f, 0.08f, 0};   // hard glazed brick: crisp rebound
   mats[M_SOFT]    = {0.22f, 0.30f, 0};   // soft, absorbs speed
   memset(stamp, 0, sizeof(stamp));
   stampId = 1;
@@ -176,7 +176,7 @@ void Physics::step(float dt) {
 }
 
 void Physics::stepOnce(float dt) {
-  for (int i = 0; i < nFlip; i++) flipperUpdate(flip[i], dt, flipAccUp, flipMaxUp);
+  for (int i = 0; i < nFlip; i++) flipperUpdate(flip[i], dt, flipAccUp * feelFlip, flipMaxUp * feelFlip);
 
   for (int i = 0; i < nBalls; i++) {
     Ball &b = balls[i];
@@ -185,7 +185,7 @@ void Physics::stepOnce(float dt) {
       b.vx += nudgeVX; b.vy += nudgeVY; b.sleeping = false;
     }
     if (b.sleeping || b.frozen) continue;
-    if (b.gravity) b.vy += gravity * dt;
+    if (b.gravity) b.vy += gravity * feelGravity * dt;
     float fric = 1.0f;
     if (field) {
       float fax = 0, fay = 0;
@@ -194,6 +194,8 @@ void Physics::stepOnce(float dt) {
     }
     float sp = sqrtf(b.vx * b.vx + b.vy * b.vy);
     float dec = (b.gravity ? rollDecel : rollDecelFree) * fric * dt;
+    // leaning on an obstacle the ball rolls along it with little drag, so it can't perch
+    if (b.touch) { dec *= contactDecelK; b.touch--; }
     if (sp > 1e-4f) {
       float ns = sp - dec;
       if (ns < 0) ns = 0;
@@ -296,7 +298,8 @@ void Physics::collideOne(int bi, int ci) {
   {
     const MatProps &m = mats[c.mat];
     float e = m.e;
-    if (-vn < 35.0f) e = 0;                // settle resting contacts
+    if (c.mat == M_RUBBER || c.mat == M_POST || c.mat == M_SLING || c.mat == M_BUMPER || c.mat == M_CUSHION) e = fminf(0.92f, e * feelBounce);
+    if (-vn < 35.0f) { e = 0; b.touch = 3; }   // settle resting contacts
     else if (-vn > 900.0f) e *= 0.85f;     // rubber gets deader when hit hard
     float jn = -(1 + e) * vn;
     b.vx += jn * nx; b.vy += jn * ny;
@@ -344,16 +347,30 @@ void Physics::collideFlipper(int bi, int fi) {
   float rvx = b.vx - svx, rvy = b.vy - svy;
   float vn = rvx * nx + rvy * ny;
   if (vn < 0) {
-    float e = 0.58f - 0.22f * clampf(-vn / 1800.0f, 0, 1);
-    if (-vn < 40.0f && !f.moving()) e = 0;  // cradle: no micro bounce
+    // rubber over a steel blade: a resting flipper gives a modest rebound; a flipper held up
+    // (at its stop) is a dead catch so the ball settles into the cradle and can be aimed
+    bool heldUp = f.pressed && !f.moving();
+    float e = (heldUp ? 0.16f : 0.44f) - 0.14f * clampf(-vn / 1800.0f, 0, 1);
+    if (-vn < 60.0f && !f.moving()) e = 0;  // cradle: no micro bounce
     float jn = -(1 + e) * vn;
     rvx += jn * nx; rvy += jn * ny;
-    if (-vn > 80.0f) {
+    {
       float tx = -ny, ty = nx;
       float vt = rvx * tx + rvy * ty;
-      float maxF = 0.16f * jn;
-      float dv = clampf(-vt, -maxF, maxF) * 0.5f;
-      rvx += tx * dv; rvy += ty * dv;
+      if (!f.moving()) {
+        // landing on still rubber: the ball skids, grips and starts rolling, which costs it
+        // most of its sliding speed (a solid ball keeps ~5/7; rubber grips hard). This is what
+        // lets a held flipper trap a ball coming off the inlane instead of launching it.
+        if (-vn > 25.0f) {
+          float keep = heldUp ? 0.36f : 0.71f;
+          float dv = clampf(vt * (keep - 1.0f), -0.9f * jn, 0.9f * jn);
+          rvx += tx * dv; rvy += ty * dv;
+        }
+      } else if (-vn > 80.0f) {
+        float maxF = 0.16f * jn;
+        float dv = clampf(-vt, -maxF, maxF) * 0.5f;
+        rvx += tx * dv; rvy += ty * dv;
+      }
     }
     b.vx = rvx + svx; b.vy = rvy + svy;
     b.sleeping = false;

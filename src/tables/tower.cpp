@@ -25,7 +25,6 @@ const Theme THEMES[4] = {
   {"THE WORKSHOP", TILE_FLAG, TILE_STONE, TILE_BRASS, TILE_BRICK, true, 0xFD20},
   {"THE OBSERVATORY", TILE_ARCANE, TILE_ARCANE, TILE_BRASS, TILE_STONE, false, 0xF81F},
 };
-const float PORTAL_X = 123, PORTAL_Y = 62;
 
 class TowerTable : public ProcTable {
  public:
@@ -33,6 +32,7 @@ class TowerTable : public ProcTable {
   const char *name() const override { return "THE TOWER"; }
 
   void setup(App &app) override {
+    app.synth.setTable(TV_TOWER);
     look.nLights = 2;
     look.lights[0] = {v3(123, 200, 190), 0.85f, 0.8f, 1.0f, 1.1f};
     look.lights[1] = {v3(123, 380, 150), 1.0f, 0.75f, 0.5f, 0.85f};
@@ -97,7 +97,7 @@ class TowerTable : public ProcTable {
       app.sound(S_DRAIN, 0.8f);
       app.rumble(0.8f, 1.5f);
       build(app);
-      int nb = p.addBall(PORTAL_X + 34, 70, ballR, true);
+      int nb = p.addBall(portalX + 34, 70, ballR, true);
       if (nb >= 0) { p.balls[nb].kind = BS_CHROME; p.balls[nb].vy = 80; mainBall = nb; }   // drops in from the ceiling
       return true;
     }
@@ -111,7 +111,7 @@ class TowerTable : public ProcTable {
     if (forceVariant == 71 && floorN == 0 && now > 4000 && mainBall >= 0 && p.balls[mainBall].alive && !p.balls[mainBall].frozen) {
       runeLit[0] = runeLit[1] = runeLit[2] = true;
       Ball &tb = p.balls[mainBall];
-      tb.x = PORTAL_X; tb.y = PORTAL_Y + 5; tb.vx = 0; tb.vy = -150;
+      tb.x = portalX; tb.y = portalY + 5; tb.vx = 0; tb.vy = -150;
     }
 #endif
     bool open = runeLit[0] && runeLit[1] && runeLit[2];
@@ -125,7 +125,7 @@ class TowerTable : public ProcTable {
     for (int i = 0; i < p.nBalls; i++) {
       Ball &b = p.balls[i];
       if (!b.alive || b.frozen || !b.gravity) continue;
-      if (open && sqr(b.x - PORTAL_X) + sqr(b.y - PORTAL_Y) < 64) {
+      if (open && sqr(b.x - portalX) + sqr(b.y - portalY) < 12 * 12) {
         b.alive = false;
         if (i == mainBall) mainBall = -1;
         floorN++;
@@ -182,10 +182,20 @@ class TowerTable : public ProcTable {
       }
     }
     bool open = runeLit[0] && runeLit[1] && runeLit[2];
+    // chevrons up the lane: dim until the runes are lit, then chasing toward the portal
+    for (int k = 0; k < 4 && s.nGlows < SNAP_GLOWS; k++) {
+      GlowDraw &g = s.glows[s.nGlows++];
+      float d = laneLen - 12 - k * (laneLen - 20) / 3.0f;
+      g.x = portalX + laneUx * d; g.y = portalY + laneUy * d; g.r = 4; g.ring = false;
+      int ph = (int)((now / 140) % 4);
+      bool hot = open && ph == k;
+      g.cr = 120; g.cg = 255; g.cb = 140;
+      g.inten = open ? (hot ? 255 : 90) : 25;
+    }
     if (s.nProps < SNAP_PROPS) {
       PropDraw &r = s.props[s.nProps++];
       memset(&r, 0, sizeof(r));
-      r.type = PR_RING; r.x = PORTAL_X; r.y = PORTAL_Y; r.w = 9;
+      r.type = PR_RING; r.x = portalX; r.y = portalY; r.w = 9;
       r.h = open ? 0.7f + 0.3f * sinf(now * 0.008f) : 0.12f;
       r.col = open ? rgb565(120, 255, 140) : rgb565(120, 100, 200);
     }
@@ -205,6 +215,8 @@ class TowerTable : public ProcTable {
   bool runeLit[3];
   float runeX[3], runeY[3], runeA[3];
   int moverColl = -1;
+  float portalX = 123, portalY = 60;     // the way up, at the head of the ascend lane
+  float laneUx = 0, laneUy = 1, laneLen = 80;
   int nCol = 0;
   float colX[8], colY[8], colR[8];
   bool colB[8];
@@ -297,8 +309,27 @@ class TowerTable : public ProcTable {
     int tier = floorN / 20;   // every lap of the themes gets busier
     Physics &p = app.phys;
     nCol = 0;
-    // the portal's apron
-    noteSolid(PORTAL_X, PORTAL_Y, PORTAL_X, PORTAL_Y, 12.0f);
+    // the way up: a brass-railed lane aimed back at the flippers, with the portal at its head.
+    // Shoot it once the runes are lit; until then a ball just runs up it and back.
+    {
+      bool ok = false;
+      for (int t = 0; t < 20 && !ok; t++) {
+        portalX = rr(66, 180); portalY = rr(50, 66);
+        ok = inCourse(portalX, portalY, 22);
+      }
+      if (!ok) { portalX = 123; portalY = 60; }
+      float dx = 108 - portalX, dy = 400 - portalY, L = sqrtf(dx * dx + dy * dy);
+      laneUx = dx / L; laneUy = dy / L; laneLen = rr(72, 96);
+      float nx = -laneUy, ny = laneUx, hw = 14.0f;
+      for (int side = -1; side <= 1; side += 2) {
+        float ax = portalX + laneUx * 4 + nx * hw * side, ay = portalY + laneUy * 4 + ny * hw * side;
+        float bx = portalX + laneUx * laneLen + nx * hw * side, by = portalY + laneUy * laneLen + ny * hw * side;
+        if (!addBar(app, ax, ay, bx, by, 2.6f, TILE_BRASS, 9, M_METAL, side > 0 ? 16.0f : -1.0f)) return false;
+      }
+      // keep the lane and its approach clear while the rest is placed
+      noteSolid(portalX, portalY, portalX + laneUx * (laneLen + 80), portalY + laneUy * (laneLen + 80), 11.0f);
+    }
+    int apron = nObs - 1;
     // a moving brass sweeper on busier floors; keep its band clear
     moverColl = -1;
     bool mover = floorN >= 3 && !plain;
@@ -339,7 +370,7 @@ class TowerTable : public ProcTable {
       }
     }
     // every rune and the portal must be shootable
-    obs[0] = obs[--nObs];   // the portal apron is not an obstacle
+    obs[apron] = obs[--nObs];   // the lane's apron is not an obstacle
     for (int k = 0; k < 3; k++) {
       // a rune is a target: leave it out while testing its own line
       Obst keep[48]; int nk = nObs; memcpy(keep, obs, sizeof(Obst) * nObs);
@@ -349,10 +380,10 @@ class TowerTable : public ProcTable {
       memcpy(obs, keep, sizeof(Obst) * nk); nObs = nk;
       if (n == 0) return false;
     }
-    if (lines(PORTAL_X, PORTAL_Y) == 0) return false;
+    if (!corridor(108, 398, portalX + laneUx * 10, portalY + laneUy * 10, 6.3f + 1.0f)) return false;
     // the portal's carved ring
-    cRing(PORTAL_X, PORTAL_Y, 10, 1.6f, TILE_BRASS);
-    cArea(PORTAL_X, PORTAL_Y, 7, TILE_ARCANE, -0.4f, AK_DECOR);
+    cRing(portalX, portalY, 10, 1.6f, TILE_BRASS);
+    cArea(portalX, portalY, 7, TILE_ARCANE, -0.4f, AK_DECOR);
     if (mover) moverColl = dynSeg(app, 3.5f, M_METAL, 110);
     return true;
   }

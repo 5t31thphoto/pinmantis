@@ -31,6 +31,7 @@ class PoolTable : public Table {
   const char *name() const override { return "BREAK SHOT"; }
 
   void load(App &app) override {
+    app.synth.setTable(TV_SLATE);
     static uint16_t *deckPx = nullptr;
     if (!deckPx) {
       deckPx = (uint16_t *)plat::bigAlloc(POOL_W * POOL_H * 2);
@@ -79,9 +80,9 @@ class PoolTable : public Table {
       memcpy(&fd, &POOL_FLIPPERS[i], sizeof(fd));
       p.addFlipper(fd);
     }
-    p.gravity = 430.0f;
-    p.rollDecel = 16.0f;
-    p.rollDecelFree = 36.0f;
+    p.gravity = 500.0f;
+    p.rollDecel = 58.0f;
+    p.rollDecelFree = 150.0f;   // cloth: object balls roll out and stop like real pool balls
     p.ballBallE = 0.97f;
   }
 
@@ -136,7 +137,7 @@ class PoolTable : public Table {
     }
     if (cue && !leftLane && cue->x < 200) {
       leftLane = true;
-      saveUntil = now + 7000;
+      if (!saveSpent) saveUntil = now + 6000;
       app.sound(S_GATE, 0.6f);
     }
 
@@ -271,6 +272,7 @@ class PoolTable : public Table {
   bool inLane = true, leftLane = false;
   float pull = 0;
   uint32_t saveUntil = 0, serveAt = 0, litChangeAt = 0;
+  bool saveSpent = false;
   int rackNo = 1, racksCleared = 0, combo = 0;
   uint8_t litPocket = 0;
   bool rerackPending = false;
@@ -373,7 +375,8 @@ class PoolTable : public Table {
     b.alive = false;
     if (bi == cueIdx) {
       cueIdx = -1;
-      if (app.now() < saveUntil) {
+      if (app.now() < saveUntil && !saveSpent) {
+        saveSpent = true; saveUntil = 0;
         app.message("BALL SAVED", "", 1400, 1);
         app.sound(S_JINGLE_SHORT, 0.8f);
         serveAt = app.now() + 700;
@@ -381,8 +384,9 @@ class PoolTable : public Table {
       }
       app.sound(S_DRAIN, 1.0f);
       app.rumble(1.0f, 2.0f);
-      app.shake(0, 1.5f);
+      app.shake(0, 0.6f);
       combo = 0;
+      saveSpent = false; saveUntil = 0;
       app.ballLost();
       if (app.scene == SC_PLAY) serveAt = app.now() + 1300;
       return;

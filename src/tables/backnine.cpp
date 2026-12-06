@@ -64,13 +64,13 @@ class BackNineTable : public ProcTable {
     camCfg.minFy = 170.0f; camCfg.maxFy = 330.0f; camCfg.lookAhead = -16.0f;
     dmdR = 1.0f; dmdG = 0.9f; dmdB = 0.55f;
     // carpet: a putt slows hard and dies, the slope brings a miss home slowly
-    app.phys.rollDecel = getenv_f("GDEC", 160.0f);
-    sandFric = 1.7f; roughFric = 1.3f;
-    minLean = 0.84f;               // bars lean 40 degrees or more on carpet
+    app.phys.rollDecel = getenv_f("GDEC", tune.golfRollDecel);
+    sandFric = tune.golfSand; roughFric = tune.golfRough;
+    minLean = tune.golfMinLean;               // bars lean 40 degrees or more on carpet
     // the flippers are putters here: a softer, slower swing, so where the ball sits on the
     // flipper and how long you hold it decide the power (a tap near the pivot is a putt)
-    app.phys.flipAccUp = getenv_f("FACC", 2600.0f);
-    app.phys.flipMaxUp = getenv_f("FMAX", 28.0f);
+    app.phys.flipAccUp = getenv_f("FACC", tune.golfPutAcc);
+    app.phys.flipMaxUp = getenv_f("FMAX", tune.golfPutMax);
   }
 
   void newGame(App &app) override {
@@ -124,11 +124,18 @@ class BackNineTable : public ProcTable {
       float sp = sqrtf(b.vx * b.vx + b.vy * b.vy);
       // the cup
       float dc = sqrtf(sqr(b.x - cupX) + sqr(b.y - cupY));
-      if (dc < 8.6f && !sunkAt) {
+      if (dc < 9.6f && !sunkAt) {
         if (cupCatch(dc, sp)) { sink(app, i); continue; }
-        // too fast: it lips out
-        b.vx += (b.y - cupY) * 25.0f; b.vy -= (b.x - cupX) * 25.0f;
-        app.sound(S_METAL, 0.4f);
+        // only a ball that is really flying lips out: once per pass, deflected and slowed,
+        // never pushed faster
+        if (now >= lipUntil) {
+          lipUntil = now + 250;
+          float ang = ((b.x - cupX) * b.vy - (b.y - cupY) * b.vx) > 0 ? 0.35f : -0.35f;
+          float c = cosf(ang), sn = sinf(ang);
+          float nvx = (b.vx * c - b.vy * sn) * 0.8f, nvy = (b.vx * sn + b.vy * c) * 0.8f;
+          b.vx = nvx; b.vy = nvy;
+          app.sound(S_METAL, 0.4f);
+        }
       }
       // water: one stroke, back to the tee
       if (kindAt(b.x, b.y) == AK_WATER && b.y < PROC_Y1 && sp < 700.0f) {
@@ -163,11 +170,11 @@ class BackNineTable : public ProcTable {
     if (s.nProps + 2 < SNAP_PROPS && !sunkAt) {
       PropDraw &pole = s.props[s.nProps++];
       memset(&pole, 0, sizeof(pole));
-      pole.type = PR_POST; pole.x = cupX + 0.8f; pole.y = cupY; pole.w = 0.55f; pole.h = 30;
+      pole.type = PR_POST; pole.x = cupX + 0.8f; pole.y = cupY - 6.5f; pole.w = 0.55f; pole.h = 30;   // at the back of the cup, out of the ball's way
       pole.col = rgb565(236, 236, 230); pole.col2 = rgb565(236, 236, 230);
       PropDraw &flag = s.props[s.nProps++];
       memset(&flag, 0, sizeof(flag));
-      flag.type = PR_BOX; flag.x = cupX + 5.5f; flag.y = cupY; flag.z = 22; flag.w = 9; flag.d = 0.8f; flag.h = 7;
+      flag.type = PR_BOX; flag.x = cupX + 5.5f; flag.y = cupY - 6.5f; flag.z = 22; flag.w = 9; flag.d = 0.8f; flag.h = 7;
       flag.col = rgb565(210, 30, 36); flag.col2 = rgb565(150, 20, 26);
     }
     if (windmill && s.nProps < SNAP_PROPS) {
@@ -197,6 +204,7 @@ class BackNineTable : public ProcTable {
   bool millHole[18];
   bool windmill = false;
   float cupX = 100, cupY = 100, millX = 108, millY = 170, bladeAng = 0;
+  uint32_t lipUntil = 0;
   float pAx = 0, pAy = 0, pBx = 0, pBy = 0;
   int gateColl = -1;
 

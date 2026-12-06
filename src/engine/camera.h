@@ -18,6 +18,7 @@ struct CameraRig {
   float leanX = 0.22f;       // lateral follow fraction
   float yawK = -0.0011f;     // rad per px of ball offset from centre
   float rollK = 0.0007f;
+  float shakeOutX = 0, shakeOutY = 0;
   float worldW = 240;
 
   // state

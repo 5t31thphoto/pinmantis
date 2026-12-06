@@ -247,7 +247,7 @@ void ProcTable::cCup(float x, float y) {
       float d = sqrtf(sqr(xx + 0.5f - x) + sqr(yy + 0.5f - y));
       int i = yy * W + xx;
       if (d < CUP_R) { kind[i] = AK_CUP; hgt[i] = (int16_t)(-160 * (1 - sqr(d / CUP_R)) - 16); }
-      else if (d < CUP_R + 1.0f) { kind[i] = AK_CUP; hgt[i] = (int16_t)(hgt[i] + 4); }
+      else if (d < CUP_R + 1.0f) { kind[i] = AK_CUP; }   // no raised lip: a slow ball must never be turned away
     }
 }
 

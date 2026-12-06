@@ -2,6 +2,7 @@
 #pragma GCC optimize("O2")
 #endif
 #include "physics.h"
+#include "tuning.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -12,21 +13,23 @@ void Physics::reset(int w, int h) {
   nColl = 0; nBalls = 0; nFlip = 0; nEvents = 0; nGrid = 0;
   field = nullptr; fieldCtx = nullptr;
   nudgeVX = nudgeVY = 0;
-  flipAccUp = 7000.0f; flipMaxUp = 36.0f;
-  // default material table
-  mats[M_CUSHION] = {0.72f, 0.12f, 0};
-  mats[M_RAIL]    = {0.46f, 0.12f, 0};
-  mats[M_METAL]   = {0.44f, 0.07f, 0};
-  mats[M_RUBBER]  = {0.60f, 0.20f, 0};
-  mats[M_SLING]   = {0.62f, 0.12f, 330.0f};
-  mats[M_GATE]    = {0.15f, 0.05f, 0};
-  mats[M_POST]    = {0.58f, 0.20f, 0};
-  mats[M_BUMPER]  = {0.55f, 0.10f, 310.0f};
-  mats[M_TARGET]  = {0.45f, 0.12f, 0};
-  mats[M_STONE]   = {0.36f, 0.14f, 0};
-  mats[M_WOOD]    = {0.40f, 0.14f, 0};
-  mats[M_BRICK]   = {0.50f, 0.08f, 0};   // hard glazed brick: crisp rebound
-  mats[M_SOFT]    = {0.22f, 0.30f, 0};   // soft, absorbs speed
+  // everything below comes from the tuning handles (src/engine/tuning.h, SD tuning.json)
+  flipAccUp = tune.flipAccUp; flipMaxUp = tune.flipMaxUp;
+  gravity = tune.gravity; rollDecel = tune.rollDecel; contactDecelK = tune.contactDecelK;
+  maxSpeed = tune.maxSpeed; ballBallE = tune.ballBallE;
+  mats[M_CUSHION] = {tune.eCushion, tune.fCushion, 0};
+  mats[M_RAIL]    = {tune.eRail, tune.fRail, 0};
+  mats[M_METAL]   = {tune.eMetal, tune.fMetal, 0};
+  mats[M_RUBBER]  = {tune.eRubber, tune.fRubber, 0};
+  mats[M_SLING]   = {tune.eSling, tune.fSling, tune.kSling};
+  mats[M_GATE]    = {tune.eGate, tune.fGate, 0};
+  mats[M_POST]    = {tune.ePost, tune.fPost, 0};
+  mats[M_BUMPER]  = {tune.eBumper, tune.fBumper, tune.kBumper};
+  mats[M_TARGET]  = {tune.eTarget, tune.fTarget, 0};
+  mats[M_STONE]   = {tune.eStone, tune.fStone, 0};
+  mats[M_WOOD]    = {tune.eWood, tune.fWood, 0};
+  mats[M_BRICK]   = {tune.eBrick, tune.fBrick, 0};   // hard glazed brick: crisp rebound
+  mats[M_SOFT]    = {tune.eSoft, tune.fSoft, 0};     // soft, absorbs speed
   memset(stamp, 0, sizeof(stamp));
   stampId = 1;
 }
@@ -181,7 +184,8 @@ void Physics::stepOnce(float dt) {
   for (int i = 0; i < nBalls; i++) {
     Ball &b = balls[i];
     if (!b.alive) continue;
-    if (nudgeVX != 0 || nudgeVY != 0) {
+    // a shove moves the rolling ball only: pins, object balls and other loose pieces stay put
+    if ((nudgeVX != 0 || nudgeVY != 0) && b.gravity && !b.frozen) {
       b.vx += nudgeVX; b.vy += nudgeVY; b.sleeping = false;
     }
     if (b.sleeping || b.frozen) continue;
@@ -350,7 +354,8 @@ void Physics::collideFlipper(int bi, int fi) {
     // rubber over a steel blade: a resting flipper gives a modest rebound; a flipper held up
     // (at its stop) is a dead catch so the ball settles into the cradle and can be aimed
     bool heldUp = f.pressed && !f.moving();
-    float e = (heldUp ? 0.16f : 0.44f) - 0.14f * clampf(-vn / 1800.0f, 0, 1);
+    float e = (heldUp ? tune.flipEHeld : tune.flipE) - 0.14f * clampf(-vn / 1800.0f, 0, 1);
+    if (e < 0) e = 0;
     if (-vn < 60.0f && !f.moving()) e = 0;  // cradle: no micro bounce
     float jn = -(1 + e) * vn;
     rvx += jn * nx; rvy += jn * ny;
@@ -362,7 +367,7 @@ void Physics::collideFlipper(int bi, int fi) {
         // most of its sliding speed (a solid ball keeps ~5/7; rubber grips hard). This is what
         // lets a held flipper trap a ball coming off the inlane instead of launching it.
         if (-vn > 25.0f) {
-          float keep = heldUp ? 0.36f : 0.71f;
+          float keep = heldUp ? tune.flipGripHeld : tune.flipGrip;
           float dv = clampf(vt * (keep - 1.0f), -0.9f * jn, 0.9f * jn);
           rvx += tx * dv; rvy += ty * dv;
         }
@@ -373,6 +378,12 @@ void Physics::collideFlipper(int bi, int fi) {
       }
     }
     b.vx = rvx + svx; b.vy = rvy + svy;
+    // a heavy steel ball pushes back: the swinging flipper loses some of its speed to it
+    if (f.moving() && tune.massRecoil > 0) {
+      float lever = cx * ny - cy * nx;   // torque arm of the contact about the pivot
+      float dw = lever * jn * b.mass * tune.massRecoil / (f.len * f.len * 6.0f);
+      if (f.omega > 0) f.omega = fmaxf(0.0f, f.omega + dw); else f.omega = fminf(0.0f, f.omega + dw);
+    }
     b.sleeping = false;
     b.lastFlipper = (uint8_t)(fi + 1);
     emit(EV_FLIPPER, 0, bi, fi, -1, jn, b.x - nx * b.r, b.y - ny * b.r, f.moving());

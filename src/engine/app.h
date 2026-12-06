@@ -11,6 +11,7 @@
 enum Scene : uint8_t { SC_MENU = 0, SC_LOADING, SC_PLAY, SC_PAUSE, SC_OVER };
 
 #define TABLE_COUNT 8
+#define TABLE_SLOTS 9   // + the studio's TEST LAB (id 8), never in the menu
 #define SNAP_GLOWS 16
 #define SNAP_PROPS 72
 #define SNAP_BLOB 1536
@@ -29,6 +30,7 @@ struct PlayIn {
   float plunger = 0;       // 0..1 pull
   bool fire = false;       // plunger released this tick
   bool action = false;     // B pressed this tick (or a tap) - tables may use it
+  bool tap = false;        // the plunger release was a quick tap, not a pull
   float tiltX = 0, tiltY = 0;   // smoothed accelerometer, g (screen frame)
   bool tiltValid = false;
 };
@@ -97,6 +99,8 @@ class Table {
   virtual void beginFrame(const FrameSnap &s, float dt) { (void)s; (void)dt; }
   virtual bool drawFull(Surface &sf, const FrameSnap &s) { (void)sf; (void)s; return false; }  // minigame views
   virtual void drawExtra(Surface &sf, const FrameSnap &s, const CameraRig &cam) { (void)sf; (void)s; (void)cam; }
+  // drawn over the deck before the balls and props (raised ramps)
+  virtual void drawUnder(Surface &sf, const FrameSnap &s, const CameraRig &cam) { (void)sf; (void)s; (void)cam; }
   virtual bool dmd(Dmd &d, const FrameSnap &s, uint32_t t) { (void)d; (void)s; (void)t; return false; }
   virtual bool usesPlunger() const { return true; }
   SceneLook look;
@@ -125,6 +129,8 @@ class App {
 
   // services for tables
   void sound(uint8_t id, float amp, uint16_t delayMs = 0) { synth.post(id, amp, 0, delayMs); }
+  // with where on the table it happened (shifts which panels answer)
+  void soundAt(uint8_t id, float amp, float x, float y) { synth.post(id, amp, (uint8_t)(1 + ((int)(x * 1.7f + y * 0.9f) % 254)), 0); }
   void rumble(float s, float len = 1.0f) { hap.impact(s, len); }
   void shake(float x, float y) { pendShakeX += x; pendShakeY += y; }
   void message(const char *a, const char *b, uint16_t ms, uint8_t style = 0);
@@ -161,9 +167,10 @@ class App {
   uint32_t nowMs = 0;
   float simTime = 0;
   // touch tracking
-  struct Track { bool active; int16_t x0, y0, x, y; uint8_t mode; };  // mode 0 flipper,1 plunger,2 ui
+  struct Track { bool active; int16_t x0, y0, x, y; uint8_t mode; uint32_t downAt; };  // mode 0 flipper,1 plunger,2 ui
   Track tr[2] = {};
   bool prevL = false, prevR = false;
+  uint32_t bDownAt = 0;
   // menu
   float menuScroll = 0, menuVel = 0;
   int8_t menuPress = -1;

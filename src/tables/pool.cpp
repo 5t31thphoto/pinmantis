@@ -80,10 +80,13 @@ class PoolTable : public Table {
       memcpy(&fd, &POOL_FLIPPERS[i], sizeof(fd));
       p.addFlipper(fd);
     }
-    p.gravity = 500.0f;
-    p.rollDecel = 58.0f;
-    p.rollDecelFree = 150.0f;   // cloth: object balls roll out and stop like real pool balls
+    // heavy balls on cloth: they roll with inertia and come to rest, they don't zip
+    // (all of these are tuning handles: pool.* in tuning.json)
+    p.rollDecel = tune.poolCueCloth;
+    p.rollDecelFree = tune.poolCloth;
     p.ballBallE = 0.97f;
+    p.mats[M_CUSHION].e = tune.poolCushionE;
+    p.flipAccUp *= tune.poolFlipScale; p.flipMaxUp *= tune.poolFlipScale;
   }
 
   void newGame(App &app) override {
@@ -101,7 +104,7 @@ class PoolTable : public Table {
     setupCue(p.balls[cueIdx]);
     rack(app);
     inLane = true; leftLane = false; saveUntil = 0;
-    app.message("BREAK SHOT", "HOLD B OR\nDRAG DOWN", 2600, 0);
+    app.message("BREAK SHOT", "HOLD B: PLUNGE\nTAP B: FLIPPER", 2600, 0);
   }
 
   void tick(App &app, float dt, const PlayIn &in) override {
@@ -127,9 +130,18 @@ class PoolTable : public Table {
     }
     if (ready && in.plunger > 0.05f && pull < 0.05f) app.sound(S_PLUNGER_PULL, 0.7f);
     if (ready) pull = in.plunger; else pull *= 0.7f;
-    if (in.fire && ready) {
+    if (in.fire && ready && in.tap) {
+      // a quick tap: the cue ball drops through the lane trap door onto the right flipper, so
+      // the break can be played with the flipper instead of the plunger
+      const Flipper &f = p.flip[1];
+      cue->x = f.px - f.len * 0.55f; cue->y = f.py - 46; cue->z = cue->r;
+      cue->vx = -15; cue->vy = 40;
+      app.sound(S_GATE, 0.6f);
+      app.sound(S_WOOD, 0.5f, 140);
+      pull = 0;
+    } else if (in.fire && ready) {
       float pw = fmaxf(pull, 0.12f);
-      cue->vy = -(620.0f + 1320.0f * powf(pw, 1.1f));
+      cue->vy = -(tune.poolPlungeMin + (tune.poolPlungeMax - tune.poolPlungeMin) * powf(pw, 1.1f));
       app.sound(S_LAUNCH, 0.5f + 0.5f * pw);
       app.rumble(0.5f + 0.5f * pw, 1.3f);
       app.shake(0, -1.2f * pw);
@@ -235,6 +247,7 @@ class PoolTable : public Table {
     for (int k = 0; k < 5; k++) s.lamp[POOL_L_RACK1 + k] = (racksCleared % 6) > k ? 230 : 0;
     // pocket rings
     s.nGlows = 0;
+    const Ball *cue0 = cueIdx >= 0 && p.balls[cueIdx].alive ? &p.balls[cueIdx] : nullptr;
     for (int k = 0; k < 6; k++) {
       GlowDraw &g = s.glows[s.nGlows];
       g.x = POOL_POCKETS[k].x; g.y = POOL_POCKETS[k].y; g.r = POOL_POCKETS[k].r + 1.5f; g.ring = true;
@@ -246,6 +259,16 @@ class PoolTable : public Table {
         g.cr = 255; g.cg = 170; g.cb = 40; g.inten = (uint8_t)(200 * ph);
         s.nGlows++;
       }
+    }
+    // the cue ball wears a soft halo so the eye finds it among the object balls
+    if (cue0 && s.nGlows < SNAP_GLOWS - 1) {
+      float ph = 0.75f + 0.25f * sinf(now * 0.006f);
+      GlowDraw &h = s.glows[s.nGlows++];
+      h.x = cue0->x; h.y = cue0->y; h.r = BR * 2.6f; h.ring = false;
+      h.cr = 190; h.cg = 230; h.cb = 255; h.inten = (uint8_t)(150 * ph);
+      GlowDraw &r = s.glows[s.nGlows++];
+      r.x = cue0->x; r.y = cue0->y; r.r = BR + 2.5f; r.ring = true;
+      r.cr = 220; r.cg = 245; r.cb = 255; r.inten = (uint8_t)(230 * ph);
     }
     // camera follows the cue ball
     const Ball *cue = cueIdx >= 0 && p.balls[cueIdx].alive ? &p.balls[cueIdx] : nullptr;
@@ -283,7 +306,7 @@ class PoolTable : public Table {
   Rng rng;
 
   // the cue ball is the steel pinball: ~1.7x an object ball, so breaks scatter
-  static void setupCue(Ball &b) { b.kind = BS_CUE; b.num = 0; b.mass = 1.7f; }
+  static void setupCue(Ball &b) { b.kind = BS_CUE; b.num = 0; b.mass = tune.poolCueMass; }
 
   void serveCue(App &app) {
     Physics &p = app.phys;
@@ -327,7 +350,7 @@ class PoolTable : public Table {
         int bi = p.addBall(x, y, BR, false);
         if (bi < 0) continue;
         Ball &b = p.balls[bi];
-        b.kind = BS_POOL; b.num = order[slot++];
+        b.kind = BS_POOL; b.num = order[slot++]; b.mass = tune.poolObjMass;
         b.sleeping = true;
         // random spin orientation so the numbers face every which way
         float a = rng.range(0, 6.28f), c = cosf(a), s = sinf(a);

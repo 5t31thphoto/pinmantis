@@ -73,7 +73,7 @@ struct SceneLook {
 enum BallStyle : uint8_t { BS_CHROME = 0, BS_CUE, BS_POOL, BS_STONE, BS_BOWL, BS_GOLF, BS_JADE };
 
 // table props: dynamic 3D objects drawn with the balls
-enum PropType : uint8_t { PR_BOX = 1, PR_CARD, PR_PIN, PR_PIX, PR_BLADES, PR_SPIN, PR_RING, PR_POST, PR_GLOW };
+enum PropType : uint8_t { PR_BOX = 1, PR_CARD, PR_PIN, PR_PIX, PR_BLADES, PR_SPIN, PR_RING, PR_POST, PR_GLOW, PR_BUMPER, PR_SPRITE };
 struct PropDraw {
   uint8_t type, a, b, c;     // type-specific (card: rank, suit, faceUp; pix: sprite, frame)
   float x, y, z;             // base position (world)
@@ -82,6 +82,8 @@ struct PropDraw {
 };
 void drawProp(Surface &s, const CameraRig &cam, const PropDraw &p);
 void fillQuad(Surface &s, const float *xs, const float *ys, uint16_t c, int a256 = 256);
+// a raised ramp along a path of {x, y, z} points: 0 wireform, 1 wooden plank bridge, 2 solid channel
+void drawRamp3D(Surface &s, const CameraRig &cam, const float (*pts)[3], int n, uint8_t style, uint16_t col);
 
 struct BallDraw {
   float x, y, z, r;

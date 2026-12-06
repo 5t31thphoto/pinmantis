@@ -7,9 +7,13 @@
 // ============================================================
 #include <M5Unified.h>
 #include <Preferences.h>
+#include <SD.h>
+#include <SPI.h>
 #include <esp_heap_caps.h>
 #include "engine/app.h"
 #include "engine/plat.h"
+#include "engine/tuning.h"
+#include "engine/bossart.h"
 
 // IMU -> "downhill" in screen space (x right, y down the screen), in g, for the display at
 // rotation 1 (normal landscape). This is the mapping BasaltSoftworks' Mantis Synapse uses
@@ -67,22 +71,56 @@ void setScreenFlip(bool f) { pendingRotation = f ? 3 : 1; screenFlipped = f; }
 }  // namespace plat
 
 // ---------------- physics + input (core 0) ----------------
-static void readInput(RawInput &in) {
-  M5.update();
-  in = RawInput();
-  int n = M5.Touch.getCount();
-  for (int i = 0; i < n && in.n < 2; i++) {
-    auto d = M5.Touch.getDetail(i);
-    if (!d.isPressed()) continue;
-    if (d.x < 0 || d.x >= SCR_W || d.y < 0 || d.y >= SCR_H) continue;  // virtual button strip
-    in.t[in.n].x = (int16_t)d.x;
-    in.t[in.n].y = (int16_t)d.y;
+// The Core2's FT6336 touch controller tracks two fingers, but when one of two fingers lifts,
+// the library's point list can keep reporting the lifted one, so a released flipper stayed up
+// until both were let go. Read the controller's own registers instead: each point carries an
+// event flag (0 down, 1 lift, 2 contact, 3 none), so a lifted finger is dropped the moment it
+// lifts and each flipper button is independent of the other.
+static bool readTouchRaw(RawInput &in) {
+  uint8_t b[13];
+  if (!M5.In_I2C.readRegister(0x38, 0x02, b, sizeof(b), 400000)) return false;
+  int np = b[0] & 0x0F;
+  if (np > 2) np = 0;   // 0x0F = no valid data
+  for (int p = 0; p < np; p++) {
+    const uint8_t *r = b + 1 + p * 6;
+    int ev = r[0] >> 6;
+    if (ev == 1 || ev == 3) continue;          // lifting / no contact
+    int x = ((r[0] & 0x0F) << 8) | r[1];
+    int y = ((r[2] & 0x0F) << 8) | r[3];
+    if (x < 0 || x >= SCR_W || y < 0 || y >= 280) continue;
+    if (screenFlipped) { x = SCR_W - 1 - x; if (y < SCR_H) y = SCR_H - 1 - y; }
+    if (y >= SCR_H) {                          // the button strip under the screen
+      if (x < SCR_W / 3) in.btnA = true; else if (x < 2 * SCR_W / 3) in.btnB = true; else in.btnC = true;
+      continue;
+    }
+    if (in.n >= 2) continue;
+    in.t[in.n].x = (int16_t)x;
+    in.t[in.n].y = (int16_t)y;
     in.t[in.n].down = true;
     in.n++;
   }
-  in.btnA = M5.BtnA.isPressed();
-  in.btnB = M5.BtnB.isPressed();
-  in.btnC = M5.BtnC.isPressed();
+  return true;
+}
+
+static void readInput(RawInput &in) {
+  M5.update();
+  in = RawInput();
+  if (!readTouchRaw(in)) {
+    in = RawInput();
+    int n = M5.Touch.getCount();
+    for (int i = 0; i < n && in.n < 2; i++) {
+      auto d = M5.Touch.getDetail(i);
+      if (!d.isPressed()) continue;
+      if (d.x < 0 || d.x >= SCR_W || d.y < 0 || d.y >= SCR_H) continue;  // virtual button strip
+      in.t[in.n].x = (int16_t)d.x;
+      in.t[in.n].y = (int16_t)d.y;
+      in.t[in.n].down = true;
+      in.n++;
+    }
+    in.btnA = M5.BtnA.isPressed();
+    in.btnB = M5.BtnB.isPressed();
+    in.btnC = M5.BtnC.isPressed();
+  }
   if (M5.Imu.isEnabled()) {
     M5.Imu.update();
     auto d = M5.Imu.getImuData();
@@ -136,6 +174,54 @@ static void audioTask(void *) {
   }
 }
 
+// ---------------- tuning from the SD card ----------------
+// /pinmantis/tuning.json (exported by the tuning studio) overrides any handle it names.
+// On first boot with a card the game writes /pinmantis/tuning_defaults.json: every handle and
+// its built-in value, a starting point for editing by hand or loading into the studio.
+static int g_tuneApplied = -1;
+static void loadTuning() {
+  if (!SD.begin(GPIO_NUM_4, SPI, 25000000)) return;
+  if (!SD.exists("/pinmantis")) SD.mkdir("/pinmantis");
+  if (!SD.exists("/pinmantis/tuning_defaults.json")) {
+    const int MAX = 40000;
+    char *buf = (char *)malloc(MAX);
+    if (buf) {
+      int n = tuneWriteJson(buf, MAX);
+      File f = SD.open("/pinmantis/tuning_defaults.json", FILE_WRITE);
+      if (f) { f.write((const uint8_t *)buf, n); f.close(); }
+      free(buf);
+    }
+  }
+  File f = SD.open("/pinmantis/tuning.json", FILE_READ);
+  if (f) {
+    size_t n = f.size();
+    char *buf = (char *)malloc(n + 1);
+    if (buf) {
+      f.read((uint8_t *)buf, n);
+      buf[n] = 0;
+      g_tuneApplied = tuneApplyJson(buf, (int)n);
+      free(buf);
+    }
+    f.close();
+  }
+  // drop-in boss art: /pinmantis/art/boss1.pmi .. boss4.pmi (tools/art/make_boss_art.py --sd)
+  for (int i = 0; i < BOSS_COUNT; i++) {
+    char path[40];
+    snprintf(path, sizeof(path), "/pinmantis/art/boss%d.pmi", i + 1);
+    File a = SD.open(path, FILE_READ);
+    if (!a) continue;
+    size_t n = a.size();
+    uint8_t *buf = (uint8_t *)malloc(n);
+    if (buf) {
+      a.read(buf, n);
+      bossArtLoad(i, buf, n);
+      free(buf);
+    }
+    a.close();
+  }
+  SD.end();
+}
+
 void setup() {
   auto cfg = M5.config();
   cfg.internal_imu = true;
@@ -149,6 +235,14 @@ void setup() {
   if (M5.Imu.isEnabled()) {   // stored calibration, then let the filter settle
     M5.Imu.loadOffsetFromNVS();
     for (int i = 0; i < 15; i++) { M5.Imu.update(); delay(4); }
+  }
+
+  loadTuning();   // before anything reads a handle
+  if (g_tuneApplied >= 0) {
+    M5.Display.setTextColor(TFT_GREEN, TFT_BLACK);
+    M5.Display.setCursor(8, 8);
+    M5.Display.printf("tuning.json: %d settings", g_tuneApplied);
+    delay(900);
   }
 
   stripBuf[0] = (uint16_t *)heap_caps_malloc(SCR_W * STRIP_H * 2, MALLOC_CAP_DMA | MALLOC_CAP_8BIT);

@@ -40,9 +40,15 @@ class TableKit : public Table {
   void fill(App &app, FrameSnap &s) override;
   bool lampInfo(int i, LampDef &out) const override;
   bool usesPlunger() const override { return def->laneX > 0; }
+  void drawUnder(Surface &sf, const FrameSnap &s, const CameraRig &cam) override;
 
  protected:
   explicit TableKit(const KitDef *d) : def(d) {}
+  // 3D dressing (tables set these in setup): ramp look per ramp, pop bumper colours
+  uint8_t rampStyle[4] = {0, 0, 0, 0};
+  uint16_t rampCol[4] = {0xC618, 0xC618, 0xC618, 0xC618};
+  uint16_t bumperCap = 0xE1E7, bumperSkirt = 0xEF7D;
+  bool bumpers3D = true;
   // ---- rule hooks ----
   virtual void setup(App &app) { (void)app; }            // after load: look, camera, tuning
   virtual void onElem(App &app, int e, int ball, float strength) { (void)app; (void)e; (void)ball; (void)strength; }

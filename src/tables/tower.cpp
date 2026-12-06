@@ -10,11 +10,15 @@
 #include <stdio.h>
 #include <string.h>
 #include "../engine/proc.h"
+#include "../engine/bossart.h"
 #include "../gen/tower_table.h"
 #include "../gen/tiles.h"
 #include <stdlib.h>
 
 extern int forceVariant;   // PC harness: 88 = floor audit
+#ifdef PINHOST
+int g_studioFloor = -1;
+#endif
 
 namespace {
 
@@ -63,15 +67,19 @@ class TowerTable : public ProcTable {
     seed = app.now() * 2654435761u + 7u;
     floorN = 0; best = 0;
 #ifdef PINHOST
+    if (getenv("FLOOR")) floorN = atoi(getenv("FLOOR"));   // harness: start on this floor
+    if (g_studioFloor >= 0) floorN = g_studioFloor;          // tuning studio: "see it on the table"
     if (forceVariant == 88) { audit(app); exit(0); }
 #endif
     build(app);
     serveBall(app);
-    app.message("THE TOWER", "LIGHT THE\nRUNES", 2600, 0);
+    if (bossOn) app.message("A BOSS BARS THE WAY", bossArt(bossId).name, 2600, 2);
+    else app.message("THE TOWER", "LIGHT THE\nRUNES", 2600, 0);
   }
 
   void onTagHit(App &app, int tag, int ball, float imp) override {
     (void)ball; (void)imp;
+    if (tag >= 120 && tag < 128) { bossHit(app, tag - 120); return; }
     int k = tag - 100;
     if (k >= 0 && k < 3 && !runeLit[k]) {
       runeLit[k] = true;
@@ -114,6 +122,7 @@ class TowerTable : public ProcTable {
       tb.x = portalX; tb.y = portalY + 5; tb.vx = 0; tb.vy = -150;
     }
 #endif
+    if (bossOn) bossTick(app, dt);
     bool open = runeLit[0] && runeLit[1] && runeLit[2];
     // the mover slides back and forth
     if (moverColl >= 0) {
@@ -143,6 +152,7 @@ class TowerTable : public ProcTable {
         app.rumble(1.0f, 2.0f);
         for (int k = 0; k < p.nBalls; k++) if (p.balls[k].alive && p.balls[k].gravity) p.balls[k].alive = false;
         build(app);
+        if (bossOn) app.message("A BOSS BARS THE WAY", bossArt(bossId).name, 2600, 2);
         serveAt = now + 900;
         break;
       }
@@ -155,6 +165,7 @@ class TowerTable : public ProcTable {
     uint32_t now = app.now();
     const Theme &th = THEMES[(floorN / 5) % 4];
     for (int k = 0; k < 3 && s.nProps < SNAP_PROPS; k++) {
+      if (runeX[k] < 0) continue;   // boss floors have no runes
       PropDraw &pr = s.props[s.nProps++];
       memset(&pr, 0, sizeof(pr));
       pr.type = PR_BOX; pr.x = runeX[k]; pr.y = runeY[k]; pr.w = 9; pr.d = 9; pr.h = 11; pr.ang = runeA[k];
@@ -205,8 +216,46 @@ class TowerTable : public ProcTable {
       m.type = PR_BOX; m.x = moverX; m.y = moverY; m.w = 26; m.d = 7; m.h = 7; m.ang = 0.5f;
       m.col = rgb565(196, 150, 70); m.col2 = rgb565(120, 90, 40);
     }
+    dress(app, s, th, open);
+    bossDraw(app, s);
     snprintf(s.info, sizeof(s.info), "FLOOR %d", floorN);
-    snprintf(s.info2, sizeof(s.info2), "RUNES %d OF 3", runeLit[0] + runeLit[1] + runeLit[2]);
+    if (bossOn && !bossBeaten) {
+      const BossArt &a = bossArt(bossId);
+      int left = 0;
+      for (int k = 0; k < a.nHit; k++) if (a.hit[k].role == BR_CORE || a.hit[k].role == BR_GUARD) left += bossHp[k] > 0 ? bossHp[k] : 0;
+      snprintf(s.info2, sizeof(s.info2), "BOSS %d HITS", left);
+    } else snprintf(s.info2, sizeof(s.info2), "RUNES %d OF 3", runeLit[0] + runeLit[1] + runeLit[2]);
+  }
+
+  // 80s dressing: a gilded arch over the portal, banners on the back wall, torches on the rails
+  void dress(App &app, FrameSnap &s, const Theme &th, bool open) {
+    if (s.nProps + 16 >= SNAP_PROPS) return;
+    uint32_t now = app.now();
+    uint16_t gold = rgb565(226, 180, 70), goldD = rgb565(140, 100, 30);
+    auto add = [&](uint8_t type, float x, float y, float z, float w, float d, float h, uint16_t c, uint16_t c2) {
+      PropDraw &pr = s.props[s.nProps++];
+      memset(&pr, 0, sizeof(pr));
+      pr.type = type; pr.x = x; pr.y = y; pr.z = z; pr.w = w; pr.d = d; pr.h = h; pr.col = c; pr.col2 = c2;
+    };
+    // the arch
+    add(PR_POST, portalX - 12, portalY - 3, 0, 2.2f, 0, 22, gold, goldD);
+    add(PR_POST, portalX + 12, portalY - 3, 0, 2.2f, 0, 22, gold, goldD);
+    add(PR_BOX, portalX, portalY - 3, 22, 30, 5, 5, gold, goldD);
+    uint16_t gem = open ? rgb565(150, 255, 170) : th.rune;
+    add(PR_BOX, portalX, portalY - 3, 27, 6, 5, 6, gem, mul565(gem, 150));
+    // banners hanging on the back wall, in the floor's colours
+    const float bx[2] = {portalX < 120 ? 170.0f : 60.0f, portalX < 120 ? 200.0f : 30.0f};
+    for (int k = 0; k < 2; k++) {
+      add(PR_BOX, bx[k], 62, 6, 13, 1.2f, 20, k ? th.rune : rgb565(120, 30, 60), k ? mul565(th.rune, 140) : rgb565(70, 16, 34));
+      add(PR_BOX, bx[k], 62, 26, 16, 2.0f, 2, gold, goldD);   // the rod
+    }
+    // torches along the rails: a bracket and a flickering flame
+    for (int k = 0; k < 4; k++) {
+      float x = (k & 1) ? 221.0f : 19.0f, y = 150.0f + (k >> 1) * 90.0f;
+      add(PR_POST, x, y, 12, 1.4f, 0, 8, rgb565(60, 56, 64), rgb565(40, 36, 44));
+      float fl = 0.75f + 0.25f * sinf(now * 0.023f + k * 1.7f);
+      add(PR_BOX, x, y, 20, 4.5f * fl, 4.5f * fl, 5.5f * fl, rgb565(255, 210, 90), rgb565(255, 120, 20));
+    }
   }
 
  private:
@@ -223,6 +272,136 @@ class TowerTable : public ProcTable {
   float moverX = 110, moverY = 200, moverV = 40;
   Rng rng;
   char label[24];
+  // ---- bosses: every third floor ----
+  bool bossOn = false, bossBeaten = false;
+  int bossId = 0, bossCycle = 0;
+  float bossX0 = 120, bossX = 120, bossY = 170, bossV = 0, bossW = 60, bossH = 80, bossD = 40, stunT = 0, flashT = 0, beatT = 0;
+  int bossHp[8], bossColl[8];
+  uint32_t bossLastHit[8];
+  bool isBossFloor() const { return floorN > 0 && floorN % 3 == 0; }
+
+  void bossPlace(App &app) {
+    const BossArt &a = bossArt(bossId);
+    bossOn = true; bossBeaten = false; stunT = 0; flashT = 0; beatT = 0;
+    // big and near: it stands across the middle of the floor, in front of the portal lane
+    // (which it blocks until it falls)
+    bossH = a.height * 1.5f; bossW = bossH * a.w / (float)a.h; bossD = bossH * 0.4f;
+    if (bossW > 150) { bossH *= 150 / bossW; bossD *= 150 / bossW; bossW = 150; }
+    bossX0 = bossX = 112.0f;
+    bossY = 212.0f;   // the foot line; the art leans back up the table by bossD
+    bossV = a.move * (1.0f + 0.25f * bossCycle);
+    for (int k = 0; k < 8; k++) { bossColl[k] = -1; bossHp[k] = 0; bossLastHit[k] = 0; }
+    for (int k = 0; k < a.nHit; k++) {
+      bossHp[k] = a.hit[k].hp * (a.hit[k].role == BR_CORE ? 1 + bossCycle : 1);
+      float r = a.hit[k].r * bossW * 0.8f;   // a little inside the drawn ring: room to pass between
+      bossColl[k] = dynSeg(app, r < 4.5f ? 4.5f : r, M_BUMPER, (uint8_t)(120 + k));   // kicks: a ball never rests against the boss
+    }
+    bossMove(app);
+  }
+
+  void bossHitPos(int k, float &x, float &y) const {
+    const BossArt &a = bossArt(bossId);
+    float u = a.hit[k].u;
+    if (bossV < 0) u = 1 - u;   // faces the way it walks
+    x = bossX + (u - 0.5f) * bossW;
+    y = bossY - (1.0f - a.hit[k].v) * bossD;
+  }
+
+  void bossMove(App &app) {
+    const BossArt &a = bossArt(bossId);
+    for (int k = 0; k < a.nHit; k++) {
+      if (bossColl[k] < 0) continue;
+      float x, y;
+      bossHitPos(k, x, y);
+      app.phys.setSeg(bossColl[k], x, y, x, y);
+      if (bossHp[k] <= 0 || bossBeaten) app.phys.coll[bossColl[k]].flags |= F_DISABLED;
+    }
+  }
+
+  bool guardsUp() const {
+    const BossArt &a = bossArt(bossId);
+    for (int k = 0; k < a.nHit; k++) if (a.hit[k].role == BR_GUARD && bossHp[k] > 0) return true;
+    return false;
+  }
+
+  void bossHit(App &app, int k) {
+    const BossArt &a = bossArt(bossId);
+    if (!bossOn || bossBeaten || k >= a.nHit || bossHp[k] <= 0) return;
+    uint32_t now = app.now();
+    if (now - bossLastHit[k] < 250) return;
+    bossLastHit[k] = now;
+    const BossHit &h = a.hit[k];
+    switch (h.role) {
+      case BR_STUN:
+        stunT = 2.5f; flashT = 0.15f;
+        app.sound(S_POP, 1.0f); app.addScore(2000);
+        app.message(a.name, "STUNNED!", 900, 1);
+        break;
+      case BR_BONUS:
+        bossHp[k] = 0; flashT = 0.15f;
+        app.addScore(25000); app.sound(S_JINGLE_SHORT, 0.9f);
+        break;
+      case BR_GUARD:
+        bossHp[k]--; flashT = 0.15f;
+        app.addScore(3000); app.sound(S_TARGET, 1.0f);
+        if (bossHp[k] <= 0) { app.sound(S_DROP, 1.0f); if (!guardsUp()) app.message(a.name, "SHIELD DOWN", 1100, 2); }
+        break;
+      default:   // core
+        if (guardsUp()) { app.sound(S_METAL, 0.8f); app.message(a.name, "SHIELDED", 700, 0); break; }
+        if (h.whileStunned && stunT <= 0) { app.sound(S_RUBBER, 0.8f); app.message(a.name, "STUN IT FIRST", 700, 0); break; }
+        bossHp[k]--; flashT = 0.2f;
+        app.addScore(5000u * (uint32_t)(bossCycle + 1)); app.sound(S_KNOCKER, 0.7f); app.rumble(0.8f, 1.2f); app.shake(0, 1.0f);
+        if (a.teleport) { bossX0 = bossX = 84.0f + (float)(rng.next() % 56); }
+        bool any = false;
+        for (int j = 0; j < a.nHit; j++) if (a.hit[j].role == BR_CORE && bossHp[j] > 0) any = true;
+        if (!any) {
+          bossBeaten = true; beatT = 0;
+          runeLit[0] = runeLit[1] = runeLit[2] = true;
+          app.addScore(100000u * (uint32_t)(bossCycle + 1));
+          app.message(a.name, "DEFEATED\nSHOOT THE PORTAL", 2600, 2);
+          app.sound(S_JINGLE_BIG, 1.0f); app.sound(S_KNOCKER, 1.0f, 300);
+          app.rumble(1.0f, 2.0f);
+        }
+        break;
+    }
+    bossMove(app);
+  }
+
+  void bossTick(App &app, float dt) {
+    if (flashT > 0) flashT -= dt;
+    if (bossBeaten) { beatT += dt; return; }
+    if (stunT > 0) stunT -= dt;
+    else if (bossV != 0) {
+      bossX += bossV * dt;
+      if ((bossX > bossX0 + 22 && bossV > 0) || (bossX < bossX0 - 22 && bossV < 0)) bossV = -bossV;
+    }
+    bossMove(app);
+  }
+
+  void bossDraw(App &app, FrameSnap &s) {
+    if (!bossOn || (bossBeaten && beatT > 1.2f) || s.nProps >= SNAP_PROPS) return;
+    const BossArt &a = bossArt(bossId);
+    float sink = bossBeaten ? beatT / 1.2f : 0;   // sinks into the floor when beaten
+    PropDraw &pr = s.props[s.nProps++];
+    memset(&pr, 0, sizeof(pr));
+    pr.type = PR_SPRITE; pr.a = (uint8_t)bossId;
+    pr.b = flashT > 0 ? 200 : (stunT > 0 && ((app.now() / 120) & 1) ? 90 : 0);
+    pr.c = bossV < 0 ? 1 : 0;
+    pr.x = bossX; pr.y = bossY - bossD; pr.d = bossD * (1 - sink); pr.w = bossW; pr.h = bossH * (1 - sink);
+    if (bossBeaten) return;
+    // the live hit boxes glow on the floor under the art
+    bool shielded = guardsUp();
+    for (int k = 0; k < a.nHit && s.nGlows < SNAP_GLOWS; k++) {
+      if (bossHp[k] <= 0) continue;
+      float x, y;
+      bossHitPos(k, x, y);
+      GlowDraw &g = s.glows[s.nGlows++];
+      g.x = x; g.y = y; g.r = a.hit[k].r * bossW + 2; g.ring = true;
+      bool live = a.hit[k].role != BR_CORE || (!shielded && (!a.hit[k].whileStunned || stunT > 0));
+      g.cr = live ? 255 : 120; g.cg = live ? 80 : 120; g.cb = live ? 110 : 140;
+      g.inten = (uint8_t)(live ? 150 + 100 * (((app.now() / 200) & 1)) : 70);
+    }
+  }
 
   const char *floorLabel() {
     snprintf(label, sizeof(label), "FLOOR %d\n%s", floorN, THEMES[(floorN / 5) % 4].name);
@@ -332,11 +511,14 @@ class TowerTable : public ProcTable {
     int apron = nObs - 1;
     // a moving brass sweeper on busier floors; keep its band clear
     moverColl = -1;
+    bool boss = isBossFloor();
+    if (boss) plain = true;
     bool mover = floorN >= 3 && !plain;
     if (mover) { moverY = rr(150, 200); moverX = 110; moverV = 36 + tier * 10.0f; }
     auto clearOfMover = [&](float y, float r) { return !mover || fabsf(y - moverY) > r + 6.3f * 2 + 12; };
     // the runes: round stones that light when struck
-    for (int k = 0; k < 3; k++) {
+    for (int k = 0; k < 3 && boss; k++) { runeLit[k] = false; runeX[k] = runeY[k] = -100; }
+    for (int k = 0; k < 3 && !boss; k++) {
       runeLit[k] = false;
       bool ok = false;
       for (int t = 0; t < 30 && !ok; t++) {
@@ -371,7 +553,7 @@ class TowerTable : public ProcTable {
     }
     // every rune and the portal must be shootable
     obs[apron] = obs[--nObs];   // the lane's apron is not an obstacle
-    for (int k = 0; k < 3; k++) {
+    for (int k = 0; k < 3 && !boss; k++) {
       // a rune is a target: leave it out while testing its own line
       Obst keep[48]; int nk = nObs; memcpy(keep, obs, sizeof(Obst) * nObs);
       for (int i = 0; i < nObs; i++)
@@ -385,6 +567,12 @@ class TowerTable : public ProcTable {
     cRing(portalX, portalY, 10, 1.6f, TILE_BRASS);
     cArea(portalX, portalY, 7, TILE_ARCANE, -0.4f, AK_DECOR);
     if (mover) moverColl = dynSeg(app, 3.5f, M_METAL, 110);
+    bossOn = false;
+    if (boss) {
+      bossId = (floorN / 3 - 1) % BOSS_COUNT;
+      bossCycle = (floorN / 3 - 1) / BOSS_COUNT;
+      bossPlace(app);
+    }
     return true;
   }
 };
@@ -392,3 +580,6 @@ class TowerTable : public ProcTable {
 }  // namespace
 
 Table *makeTowerTable() { return new TowerTable(); }
+// the test lab borrows the tower's cabinet (one copy of the deck in flash)
+const KitDef *towerKitDef() { return &TOWER_DEF; }
+const uint8_t *towerFloorBits() { return TOWER_FLOOR; }

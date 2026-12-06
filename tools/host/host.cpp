@@ -9,6 +9,7 @@
 #include <vector>
 #include "../../src/engine/app.h"
 #include "../../src/engine/plat.h"
+#include "../../src/engine/tuning.h"
 
 static double g_simMs = 0;
 static std::string g_assets;
@@ -68,6 +69,18 @@ int main(int argc, char **argv) {
   static App app;
   static FrameRenderer fr;
   static FrameSnap snap;
+  // TUNING=file.json applies a tuning file (same as tuning.json on the SD card);
+  // DUMP_TUNING=1 prints every handle with its value and exits
+  if (getenv("TUNING")) {
+    FILE *tf = fopen(getenv("TUNING"), "rb");
+    if (tf) {
+      std::string js; char b[4096]; size_t n;
+      while ((n = fread(b, 1, sizeof(b), tf)) > 0) js.append(b, n);
+      fclose(tf);
+      printf("tuning: %d settings from %s\n", tuneApplyJson(js.c_str(), (int)js.size()), getenv("TUNING"));
+    }
+  }
+  if (getenv("DUMP_TUNING")) { static char buf[60000]; tuneWriteJson(buf, sizeof(buf)); fputs(buf, stdout); return 0; }
   app.init();
   { extern int forceVariant; if (getenv("VARIANT")) forceVariant = atoi(getenv("VARIANT")); }
   int forceTable = getenv("TABLE") ? atoi(getenv("TABLE")) : -1;

@@ -1,5 +1,6 @@
 #include "camera.h"
 #include <math.h>
+#include "tuning.h"
 
 static void spring(float &x, float &v, float target, float omega, float dt) {
   // critically damped spring
@@ -28,22 +29,24 @@ void CameraRig::update(float dt, float bx, float by, bool hasBall, float bvy) {
   if (!(fabsf(bx) < 1e4f) || !(fabsf(by) < 1e4f)) { hasBall = false; bx = worldW * 0.5f; by = maxFy; }
   if (!(fabsf(bvy) < 1e5f)) bvy = 0;
   float off = bx - worldW * 0.5f;
-  float tx = worldW * 0.5f + off * leanX;
+  float tx = worldW * 0.5f + off * leanX * tune.camLateral;
   // look where the ball is going: a falling ball pulls the view toward the flippers early
-  float tl = clampf(bvy * 0.11f, -45.0f, 70.0f);
+  float tl = clampf(bvy * tune.camLead, -45.0f, 70.0f);
   lead += (tl - lead) * clampf(dt * 4.0f, 0, 1);
   float ty = clampf(by + lookAhead + lead, minFy, maxFy);
   if (!hasBall) { tx = worldW * 0.5f; ty = maxFy; off = 0; }
-  spring(fx, vfx, tx, 4.2f, dt);
-  spring(fy, vfy, ty, 6.5f, dt);
+  spring(fx, vfx, tx, tune.camFollowX, dt);
+  spring(fy, vfy, ty, tune.camFollowY, dt);
   // head lean: yaw/roll toward the ball, eased. The pan (yaw) is kept small and slow:
   // a camera that swings side to side after the ball makes people sick.
-  float ty2 = off * yawK * 0.3f, tr = off * rollK;
-  yaw += (ty2 - yaw) * clampf(dt * 1.2f, 0, 1);
-  roll += (tr - roll) * clampf(dt * 3.0f, 0, 1);
-  // when looking far up the table the player lifts their head a little
+  // The head mostly tilts up and down the table; side to side it barely moves (pan, roll and
+  // sideways follow are all scaled down by the cam.* handles) and eases slowly.
+  float ty2 = off * yawK * tune.camYaw, tr = off * rollK * tune.camRoll;
+  yaw += (ty2 - yaw) * clampf(dt * 1.0f, 0, 1);
+  roll += (tr - roll) * clampf(dt * 1.5f, 0, 1);
+  // when looking far up the table the player lifts their head: the main motion
   float up01 = 1.0f - clampf((fy - minFy) / (maxFy - minFy + 1e-3f), 0, 1);
-  elevOff += (up01 * 0.07f - elevOff) * clampf(dt * 2.5f, 0, 1);
+  elevOff += (up01 * 0.07f * tune.camPitch - elevOff) * clampf(dt * 2.0f, 0, 1);
   // shake: damped oscillator, sub-stepped so it stays stable at any frame time
   // (the device renders at 10-20 fps; one explicit step at that rate diverges)
   const float k = 900.0f, c = 22.0f, H = 1.0f / 480.0f;
@@ -56,6 +59,7 @@ void CameraRig::update(float dt, float bx, float by, bool hasBall, float bvy) {
   }
   shakeX = clampf(shakeX, -8.0f, 8.0f);
   shakeY = clampf(shakeY, -8.0f, 8.0f);
+  shakeOutX = shakeX * tune.camShake; shakeOutY = shakeY * tune.camShake;
   // never let a bad value strand the camera off the table
   if (!(fabsf(fx) < 1e4f) || !(fabsf(fy) < 1e4f) || !(fabsf(vfx) < 1e5f) || !(fabsf(vfy) < 1e5f) ||
       !(fabsf(shakeVX) < 1e5f) || !(fabsf(shakeVY) < 1e5f) || !(fabsf(yaw) < 1.0f) || !(fabsf(roll) < 1.0f)) {
@@ -71,7 +75,7 @@ void CameraRig::build() {
   float cyw = cosf(yaw), syw = sinf(yaw);
   // eye offset from focus: toward the player (+y) and up (+z), rotated by yaw about z
   V3 off = v3(syw * ce * dist, cyw * ce * dist, se * dist);
-  V3 F = v3(fx + shakeX, fy + shakeY, 0);
+  V3 F = v3(fx + shakeOutX, fy + shakeOutY, 0);
   C = F + off;
   fwd = norm(F - C);
   // deck coords are x right, y toward the player, z up (left-handed),

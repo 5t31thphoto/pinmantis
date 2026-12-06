@@ -83,8 +83,8 @@ void App::message(const char *a, const char *b, uint16_t ms, uint8_t style) {
 void App::startTable(int id) {
   // tables are created once and kept: the render core may still be drawing
   // the previous frame of a table while this (physics) core switches scenes
-  static Table *cache[TABLE_COUNT] = {nullptr};
-  if (id < 0 || id >= TABLE_COUNT) { scene = SC_MENU; return; }
+  static Table *cache[TABLE_SLOTS] = {nullptr};
+  if (id < 0 || id >= TABLE_SLOTS) { scene = SC_MENU; return; }
   if (!cache[id]) cache[id] = makeTable(id);
   if (!cache[id]) { scene = SC_MENU; return; }
   table = cache[id];
@@ -119,7 +119,7 @@ void App::gameOver() {
   scene = SC_OVER; sel = 0;
   overAt = nowMs;
   newBest = false;
-  if (tableId >= 0 && score > hi[tableId]) { hi[tableId] = score; newBest = true; }
+  if (tableId >= 0 && tableId < TABLE_COUNT && score > hi[tableId]) { hi[tableId] = score; newBest = true; }
   saveAll();
   sound(S_JINGLE_OVER, 0.9f);
   overBtn = -1;
@@ -158,7 +158,7 @@ void App::handlePhysEvents(uint8_t rollSurface) {
           case M_RUBBER: case M_POST: id = S_RUBBER; break;
           default: break;
         }
-        sound(id, a); posted++;
+        soundAt(id, a, e.x, e.y); posted++;
         if (cue) rumble(a * 0.6f, 0.6f);
         if (a > 0.5f) shake((e.x > 120 ? 1 : -1) * a * 0.8f, 0);
         break;
@@ -201,7 +201,7 @@ void App::nudgeDetect(const RawInput &in) {
   // a sharp shove nudges the ball; there is no tilt penalty
   if (mag > 0.75f && nowMs - lastNudge > 350) {
     lastNudge = nowMs;
-    float k = clampf(mag, 0.75f, 2.0f) * 85.0f;
+    float k = clampf(mag, 0.75f, 2.0f) * tune.nudge;
     float l = sqrtf(hx * hx + hy * hy) + 1e-3f;
     // inputs are "downhill" in screen space: the cabinet shoved one way reads as a pull the
     // other way, which is the way the ball keeps going relative to the cabinet
@@ -233,7 +233,7 @@ void App::playInput(const RawInput &in) {
         if (g_plungerReady && t.y - t.y0 > 10) t.mode = 1;
       }
     } else {
-      if (t.mode == 1) pin.fire = true;
+      if (t.mode == 1) { pin.fire = true; pin.tap = nowMs - t.downAt < 220; }
       t.active = false;
     }
   }
@@ -244,7 +244,7 @@ void App::playInput(const RawInput &in) {
       if (tr[k].active) continue;
       Track &t = tr[k];
       t.active = true; t.x0 = t.x = in.t[i].x; t.y0 = t.y = in.t[i].y;
-      t.mode = 0;
+      t.mode = 0; t.downAt = nowMs;
       if (t.y < DMD_H) {
         t.mode = 2;
         scene = SC_PAUSE; sel = 0;
@@ -275,10 +275,10 @@ void App::playInput(const RawInput &in) {
     pin = PlayIn();
     return;
   }
-  if (in.btnB && !prev.btnB) pin.action = true;
+  if (in.btnB && !prev.btnB) { pin.action = true; bDownAt = nowMs; }
   if (plungerTable) {
     if (in.btnB && g_plungerReady) { btnPull = fminf(1.0f, btnPull + 0.04f); pl = fmaxf(pl, btnPull); }
-    if (!in.btnB && prev.btnB && btnPull > 0) { pin.fire = true; pl = btnPull; btnPull = 0; }
+    if (!in.btnB && prev.btnB && btnPull > 0) { pin.fire = true; pin.tap = nowMs - bDownAt < 220; pl = btnPull; btnPull = 0; }
   } else if (pin.fire) {
     pin.fire = false;      // drag-down gesture on a no-plunger table = action
     pin.action = true;
@@ -412,6 +412,7 @@ void App::step(float dt) {
     if (pin.right != prevR) { sound(pin.right ? S_FLIP_UP : S_FLIP_DN, 0.9f); if (pin.right) rumble(0.55f, 1.1f); prevR = pin.right; }
     table->tick(*this, dt, pin);
     pin.fire = false;
+    pin.tap = false;
     pin.action = false;
     if (tiltWarn) tiltWarn--;
   } else {
@@ -442,7 +443,7 @@ void App::snapshot(FrameSnap &s) {
   s.flipFeel = settings.flipFeel; s.slopeFeel = settings.slopeFeel; s.rubberFeel = settings.rubberFeel;
   s.sel = sel;
   memcpy(s.hi, hi, sizeof(s.hi));
-  s.best = tableId >= 0 ? hi[tableId] : 0;
+  s.best = tableId >= 0 && tableId < TABLE_COUNT ? hi[tableId] : 0;
   s.newBest = newBest;
   s.info[0] = 0;
   s.info2[0] = 0;
@@ -597,6 +598,7 @@ void FrameRenderer::drawPlay(Surface &sf, const FrameSnap &s, Table &tb) {
     else drawLampGlow(sf, cam, g.x, g.y, g.r, g.cr / 255.0f, g.cg / 255.0f, g.cb / 255.0f, g.inten / 255.0f);
   }
   for (int i = 0; i < s.nBalls; i++) drawBallShadow(sf, cam, s.balls[i], tb.look);
+  tb.drawUnder(sf, s, cam);
   for (int i = 0; i < s.nFlips; i++) drawFlipper(sf, cam, s.flips[i], tb.look);
   drawPlungerRod(sf, cam, s);
   // balls and props together, far-to-near

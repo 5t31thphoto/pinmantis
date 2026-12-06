@@ -2,6 +2,7 @@
 // PINMANTIS physics: fixed-step 2D table physics with a height channel.
 // Units: world pixels (deck image pixels), seconds. +y runs down the table
 // toward the player; gravity (table slope) pulls toward +y.
+#include "tuning.h"
 #include <stdint.h>
 #include "mathx.h"
 #include "table_data.h"

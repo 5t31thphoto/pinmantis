@@ -108,8 +108,13 @@ class PixelPreyTable : public TableKit {
         uint32_t pts = o.head ? 500 : 100;
         float x = o.x, y = o.y;
         kill(app, i, pts);
-        int m = spawn(K_MUSH, snapGrid(x), y, 4.0f);   // the segment leaves a mushroom
-        if (m >= 0) obj[m].hp = 3;
+        // the segment sometimes leaves a mushroom: never in the low field, never a forest
+        int nm = 0;
+        for (int k = 0; k < NOBJ; k++) if (obj[k].kind == K_MUSH) nm++;
+        if (nm < (int)tune.arcMushMax && y < tune.arcMushLowY && (rng.next() % 1000) < (uint32_t)(tune.arcMushChance * 1000)) {
+          int m = spawn(K_MUSH, snapGrid(x), y, 4.0f);
+          if (m >= 0) obj[m].hp = 2;
+        }
         // the segment behind becomes a head
         for (int k = 0; k < NOBJ; k++)
           if (obj[k].kind == K_SEG && obj[k].t == obj[i].t + 1) { obj[k].head = true; break; }
@@ -292,9 +297,10 @@ class PixelPreyTable : public TableKit {
           obj[k].col = NEON[r % 6];
         }
     } else if (variant == V_SEGMENT) {
-      for (int m = 0; m < 22; m++) {
-        int k = spawn(K_MUSH, snapGrid(rng.range(PP_AX0 + 10, PP_AX1 - 10)), 80 + (rng.next() % 20) * 11.0f, 4);
-        if (k >= 0) { obj[k].hp = 3; obj[k].col = 0xF81F; }
+      // a sparse field in the upper half only: open lanes for the ball to travel
+      for (int m = 0; m < (int)tune.arcMushStart; m++) {
+        int k = spawn(K_MUSH, snapGrid(rng.range(PP_AX0 + 14, PP_AX1 - 14)), 84 + (rng.next() % 11) * 11.0f, 4);
+        if (k >= 0) { obj[k].hp = 2; obj[k].col = 0xF81F; }
       }
       int len = 10 + wave;
       if (len > 16) len = 16;

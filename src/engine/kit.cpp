@@ -34,8 +34,8 @@ void TableKit::load(App &app) {
   }
   // a steel ball on a 6.5 degree playfield at this scale (1 px = 2.1 mm): real weight,
   // real rolling drag, so it slows on the way up and can be read and aimed
-  p.gravity = 500.0f;
-  p.rollDecel = 58.0f;
+  p.gravity = tune.gravity;
+  p.rollDecel = tune.rollDecel;
   memset(elDown, 0, sizeof(elDown));
   memset(elOff, 0, sizeof(elOff));
   memset(elFlash, 0, sizeof(elFlash));
@@ -155,6 +155,15 @@ bool TableKit::onDrain(App &app, int bi) {
   app.ballLost();
   if (app.scene == SC_PLAY) serveAt = app.now() + 1300;
   return false;
+}
+
+void TableKit::drawUnder(Surface &sf, const FrameSnap &s, const CameraRig &cam) {
+  (void)s;
+  for (int r = 0; r < def->nRamp && r < 4; r++) {
+    RampPath rp;
+    memcpy(&rp, &def->ramps[r], sizeof(rp));
+    drawRamp3D(sf, cam, rp.pts, rp.n, rampStyle[r], rampCol[r]);
+  }
 }
 
 float kitRampZ(const RampPath &rp, float t, float &x, float &y) {
@@ -298,9 +307,9 @@ void TableKit::tick(App &app, float dt, const PlayIn &in) {
             RampPath rp;
             memcpy(&rp, &def->ramps[rd.path], sizeof(rp));
             for (int k = 1; k < rp.n; k++) len += sqrtf(sqr(rp.pts[k][0] - rp.pts[k - 1][0]) + sqr(rp.pts[k][1] - rp.pts[k - 1][1]));
-            rd.dur = len / clampf(along * 0.8f, 420.0f, 1300.0f);
+            rd.dur = len / clampf(along * tune.rideSpeed, 420.0f, 1300.0f);
             b.frozen = true;
-            app.sound(S_METAL, 0.5f);
+            app.sound(S_WIRE_IN, 0.8f);
           } else if (along > 0) {
             // not enough speed: the ramp throws it back
             b.vx = -b.vx * 0.5f; b.vy = -b.vy * 0.5f;
@@ -426,7 +435,16 @@ void TableKit::fill(App &app, FrameSnap &s) {
         pr.col = fl ? rgb565(255, 255, 255) : (ed.type == EL_DROP ? look.flipEdge : rgb565(240, 200, 40));
         pr.col2 = fl ? rgb565(200, 200, 200) : (ed.type == EL_DROP ? look.flipBody : rgb565(150, 110, 20));
       }
-    } else if (ed.type == EL_BUMPER && elFlash[el] && s.nGlows < SNAP_GLOWS) {
+    }
+    if (ed.type == EL_BUMPER && bumpers3D && s.nProps < SNAP_PROPS) {
+      PropDraw &pr = s.props[s.nProps++];
+      memset(&pr, 0, sizeof(pr));
+      pr.type = PR_BUMPER;
+      pr.x = ed.x; pr.y = ed.y; pr.w = ed.r; pr.h = ed.r * 1.25f;
+      pr.col = bumperCap; pr.col2 = bumperSkirt;
+      pr.a = (uint8_t)clampi(elFlash[el] * 22, 0, 255);
+    }
+    if (ed.type == EL_BUMPER && elFlash[el] && s.nGlows < SNAP_GLOWS) {
       GlowDraw &g = s.glows[s.nGlows++];
       g.x = ed.x; g.y = ed.y; g.r = ed.r * 0.8f; g.ring = false;
       g.cr = 255; g.cg = 255; g.cb = 230; g.inten = (uint8_t)(elFlash[el] * 20);

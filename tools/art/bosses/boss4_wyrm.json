@@ -1,0 +1,55 @@
+{
+  "name": "THE TOWER WYRM",
+  "hits": [
+    {
+      "x": 420,
+      "y": 601,
+      "r": 76,
+      "label": "eye",
+      "role": "core",
+      "hp": 2,
+      "whileStunned": false
+    },
+    {
+      "x": 700,
+      "y": 589,
+      "r": 76,
+      "label": "eye",
+      "role": "core",
+      "hp": 2,
+      "whileStunned": false
+    },
+    {
+      "x": 300,
+      "y": 701,
+      "r": 52,
+      "label": "eye",
+      "role": "core",
+      "hp": 2,
+      "whileStunned": false
+    },
+    {
+      "x": 820,
+      "y": 693,
+      "r": 52,
+      "label": "eye",
+      "role": "core",
+      "hp": 2,
+      "whileStunned": false
+    },
+    {
+      "x": 560,
+      "y": 461,
+      "r": 60,
+      "label": "eye",
+      "role": "core",
+      "hp": 2,
+      "whileStunned": false
+    }
+  ],
+  "notes": "Fills the top of the floor. Five eyes, each a target; its breath sweeps a lane every few seconds. Shut every eye to win the tower.",
+  "height": 92,
+  "move": 10,
+  "teleport": false,
+  "help": "x, y, r: hit circle in this PNG's pixels. role: core (beat every core to win), guard (must all break before cores take damage), stun (stops the boss for a moment), bonus (points). hp: hits needed. whileStunned: only counts while the boss is stunned. height: how tall the boss stands on the table (world px). move: side-to-side speed. teleport: jumps to a new spot when a core is hit."
+}

@@ -1,0 +1,46 @@
+{
+  "name": "THE RUNE ADEPT",
+  "hits": [
+    {
+      "x": 851,
+      "y": 672,
+      "r": 48,
+      "label": "rune",
+      "role": "guard",
+      "hp": 1,
+      "whileStunned": false
+    },
+    {
+      "x": 473,
+      "y": 770,
+      "r": 48,
+      "label": "rune",
+      "role": "guard",
+      "hp": 1,
+      "whileStunned": false
+    },
+    {
+      "x": 89,
+      "y": 676,
+      "r": 48,
+      "label": "rune",
+      "role": "guard",
+      "hp": 1,
+      "whileStunned": false
+    },
+    {
+      "x": 469,
+      "y": 592,
+      "r": 88,
+      "label": "face",
+      "role": "core",
+      "hp": 3,
+      "whileStunned": false
+    }
+  ],
+  "notes": "Five runes circle it and shield it; each rune hit dims one. With the shield down, three shots to the face. It teleports between rounds.",
+  "height": 80,
+  "move": 0,
+  "teleport": true,
+  "help": "x, y, r: hit circle in this PNG's pixels. role: core (beat every core to win), guard (must all break before cores take damage), stun (stops the boss for a moment), bonus (points). hp: hits needed. whileStunned: only counts while the boss is stunned. height: how tall the boss stands on the table (world px). move: side-to-side speed. teleport: jumps to a new spot when a core is hit."
+}

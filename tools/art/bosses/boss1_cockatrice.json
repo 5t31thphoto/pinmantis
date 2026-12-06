@@ -1,0 +1,37 @@
+{
+  "name": "BARNYARD BRUTE",
+  "hits": [
+    {
+      "x": 187,
+      "y": 72,
+      "r": 60,
+      "label": "comb",
+      "role": "stun",
+      "hp": 1,
+      "whileStunned": false
+    },
+    {
+      "x": 367,
+      "y": 652,
+      "r": 140,
+      "label": "belly",
+      "role": "core",
+      "hp": 3,
+      "whileStunned": true
+    },
+    {
+      "x": 527,
+      "y": 332,
+      "r": 56,
+      "label": "tail",
+      "role": "bonus",
+      "hp": 1,
+      "whileStunned": false
+    }
+  ],
+  "notes": "Struts left and right across the floor; a shot to the comb staggers it, three to the belly knock it over. Tail sweeps the lower lanes.",
+  "height": 72,
+  "move": 34,
+  "teleport": false,
+  "help": "x, y, r: hit circle in this PNG's pixels. role: core (beat every core to win), guard (must all break before cores take damage), stun (stops the boss for a moment), bonus (points). hp: hits needed. whileStunned: only counts while the boss is stunned. height: how tall the boss stands on the table (world px). move: side-to-side speed. teleport: jumps to a new spot when a core is hit."
+}

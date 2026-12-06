@@ -1,0 +1,37 @@
+{
+  "name": "THE BONE TINKERER",
+  "hits": [
+    {
+      "x": 122,
+      "y": 143,
+      "r": 72,
+      "label": "egg crystal",
+      "role": "guard",
+      "hp": 3,
+      "whileStunned": false
+    },
+    {
+      "x": 394,
+      "y": 503,
+      "r": 100,
+      "label": "skull",
+      "role": "core",
+      "hp": 3,
+      "whileStunned": false
+    },
+    {
+      "x": 426,
+      "y": 803,
+      "r": 80,
+      "label": "cage",
+      "role": "bonus",
+      "hp": 1,
+      "whileStunned": false
+    }
+  ],
+  "notes": "Hovers behind its staff. The egg crystal hatches cockatrice chicks (small walking targets) until it breaks. Free the chick: big bonus.",
+  "height": 84,
+  "move": 18,
+  "teleport": false,
+  "help": "x, y, r: hit circle in this PNG's pixels. role: core (beat every core to win), guard (must all break before cores take damage), stun (stops the boss for a moment), bonus (points). hp: hits needed. whileStunned: only counts while the boss is stunned. height: how tall the boss stands on the table (world px). move: side-to-side speed. teleport: jumps to a new spot when a core is hit."
+}

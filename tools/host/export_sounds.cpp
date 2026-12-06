@@ -119,6 +119,7 @@ int main(int argc, char **argv) {
     one("drop_target_falls_clack_thunk", S_DROP, 0.8f, "drop target knocked down"),
     one("rollover_switch_tick", S_ROLLOVER, 0.6f, "ball rolls over a lane switch"),
     one("one_way_gate_wire_flap", S_GATE, 0.8f, "one-way wire gate swings"),
+    one("ball_drops_onto_wire_ramp_clank", S_WIRE_IN, 0.8f, "ball enters a wireform ramp"),
     one("ball_drains_rolls_into_trough", S_DRAIN, 1.0f, "ball lost down the drain"),
     one("plunger_pulled_spring_creak", S_PLUNGER_PULL, 0.7f, "plunger pulled back"),
     one("plunger_launches_ball_thwack_soft", S_LAUNCH, 0.55f, "plunger released, soft pull"),
@@ -143,7 +144,7 @@ int main(int argc, char **argv) {
 
   // ---------------- each table: its cabinet impacts, chimes and jingles ----------------
   struct T { const char *prefix; const TableVoice *tv; };
-  T tables[] = {{"pixelprey", &TV_ARCADE}, {"breakshot", &TV_SLATE}, {"backnine", &TV_GREEN}, {"strike", &TV_LANE},
+  T tables[] = {{"testlab", &TV_PLYWOOD}, {"pixelprey", &TV_ARCADE}, {"breakshot", &TV_SLATE}, {"backnine", &TV_GREEN}, {"strike", &TV_LANE},
                 {"royal", &TV_CASINO}, {"twentyone", &TV_CARDROOM}, {"legend", &TV_STONE}, {"tower", &TV_TOWER}};
   for (const T &t : tables) {
     std::string p = t.prefix;

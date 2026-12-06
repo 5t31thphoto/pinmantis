@@ -57,3 +57,13 @@ This runs the real engine and tables with scripted touches and an autoplay flipp
 (`src/engine/audio.cpp`) to 16 kHz WAV files: shared foley in `shared/`, and per table its
 cabinet hits, pop bumper, cup, drain, rolling loop, its five jingles, its feature sounds and a
 16-second scripted gameplay demo. `INDEX.csv` says what each file is in the game.
+
+## Tuning handles, the studio, drop-in art
+
+- `src/engine/tuning.h` holds every physics, camera, rules and sound handle with its default.
+  The game reads `/pinmantis/tuning.json` from the SD card at boot (see `tools/studio/README.md`).
+- `tools/studio/studio.py` is the Tuning Studio: the real engine in a window with sliders for
+  every handle, sound auditioning, the TEST LAB table, and tuning.json export.
+- `tools/art/` holds THE TOWER's boss art and the converter (`tools/art/README.md`).
+- `tools/design/bosses.py` draws the boss contact sheets; `--figures` exports the chosen designs.
+- PC harness extras: `TUNING=file.json`, `DUMP_TUNING=1`, `TABLE=8` (TEST LAB), `FLOOR=n` (tower start floor).

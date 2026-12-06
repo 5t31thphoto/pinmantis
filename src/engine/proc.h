@@ -10,7 +10,8 @@
 #define PROC_CELL 4
 #define CUP_R 8.6f          // minigolf cup radius (the ball is 6.3)
 // does a ball this far from the cup centre, this fast, drop? (centre pass forgives more)
-inline bool cupCatch(float d, float sp) { return d < 7.6f && sp < 430.0f - 28.0f * d; }
+// forgiving: if the ball's centre is over the hole and it isn't flying, it drops
+inline bool cupCatch(float d, float sp) { return d < tune.cupRadius && sp < tune.cupSpeed - 40.0f * d; }
 
 enum AreaKind : uint8_t { AK_GROUND = 0, AK_WALL, AK_SAND, AK_WATER, AK_ROUGH, AK_CUP, AK_DECOR };
 

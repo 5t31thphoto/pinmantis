@@ -8,6 +8,7 @@ Table *makePixelPreyTable();
 Table *makeLegendTable();
 Table *makeBackNineTable();
 Table *makeTowerTable();
+Table *makeTestLabTable();   // the tuning studio's measuring table (not in the menu)
 
 Table *makeTable(int id) {
   switch (id) {
@@ -19,6 +20,7 @@ Table *makeTable(int id) {
     case 5: return makeTwentyOneTable();
     case 6: return makeLegendTable();
     case 7: return makeTowerTable();
+    case 8: return makeTestLabTable();
     default: return nullptr;
   }
 }

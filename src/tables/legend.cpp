@@ -26,7 +26,7 @@ const int MIW = MW * CELL, MIH = MH * CELL;
 
 struct MazeSnap {
   uint8_t active, phase;   // phase 0 play, 1 found the plates, 2 fell, 3 out of time
-  uint8_t pad[2];
+  uint8_t bridgeDown, pad;
   float bx, by, bz, tLeft, compass, tiltX, tiltY;
   float rot[9];
 };
@@ -50,6 +50,10 @@ class LegendTable : public TableKit {
     look.flipBody = rgb565(210, 196, 160);
     look.flipRubber = rgb565(30, 60, 40);
     look.flipEdge = rgb565(80, 200, 140);
+    // 3D dressing: a rope-and-plank bridge, a carved jade channel, jade-capped stone bumpers
+    rampStyle[0] = 1; rampCol[0] = rgb565(150, 104, 60);
+    rampStyle[1] = 2; rampCol[1] = rgb565(60, 170, 120);
+    bumperCap = rgb565(60, 210, 150); bumperSkirt = rgb565(196, 184, 150);
     camCfg = CameraRig();
     camCfg.vpTop = DMD_H; camCfg.vpBot = SCR_H; camCfg.worldW = 240;
     camCfg.f = 266.0f; camCfg.dist = 314.0f; camCfg.elev = 0.62f;
@@ -200,10 +204,58 @@ class LegendTable : public TableKit {
       pr.type = PR_BOX; pr.x = 40; pr.y = 176; pr.w = 14; pr.d = 10; pr.h = 6; pr.ang = 0.4f;
       pr.col = rgb565(150, 136, 110); pr.col2 = rgb565(90, 80, 64);
     }
+    idol(app, s);
     snprintf(s.info, sizeof(s.info), "RELICS %d OF 4", relics);
     snprintf(s.info2, sizeof(s.info2), "%s", mazeLit ? "LABYRINTH OPEN" : (bridgeDownUntil ? "BRIDGE DOWN" : "THE RUINS"));
     MazeSnap m = ms;
+    m.bridgeDown = bridgeDownUntil ? 1 : 0;
     memcpy(s.blob, &m, sizeof(m));
+  }
+
+  // the stone idol over the head scoop, temple columns with braziers on its shoulders
+  void idol(App &app, FrameSnap &s) {
+    if (s.nProps + 14 >= SNAP_PROPS) return;
+    const float cx = 120;
+    uint16_t st = rgb565(176, 162, 128), stD = rgb565(104, 94, 72), gold = rgb565(232, 182, 70), goldD = rgb565(150, 110, 30);
+    uint16_t jade = rgb565(70, 230, 160), jadeD = rgb565(30, 120, 80);
+    bool lit = ((app.now() / 400) & 1) != 0 && lamp[LEGEND_L_HEAD] > 0;
+    auto box = [&](float x, float y, float z, float w, float d, float h, uint16_t c, uint16_t c2, float ang = 0) {
+      PropDraw &pr = s.props[s.nProps++];
+      memset(&pr, 0, sizeof(pr));
+      pr.type = PR_BOX; pr.x = x; pr.y = y; pr.z = z; pr.w = w; pr.d = d; pr.h = h; pr.col = c; pr.col2 = c2; pr.ang = ang;
+    };
+    box(cx, 118, 17, 50, 36, 15, st, stD);              // the head on its plinth (the plinth is the wall block)
+    box(cx, 104, 32, 58, 12, 6, gold, goldD);           // brow band
+    box(cx - 19, 102, 38, 10, 8, 12, gold, goldD);      // headdress
+    box(cx, 100, 38, 12, 8, 17, jade, jadeD);
+    box(cx + 19, 102, 38, 10, 8, 12, gold, goldD);
+    uint16_t eye = lit ? rgb565(200, 255, 220) : jade;
+    box(cx - 11, 136, 24, 8, 2, 5, eye, jadeD);         // eyes on the face
+    box(cx + 11, 136, 24, 8, 2, 5, eye, jadeD);
+    box(cx, 137, 18, 6, 4, 6, st, stD);                 // nose
+    for (int sd = -1; sd <= 1; sd += 2) {               // columns on the shoulders, braziers on top
+      PropDraw &c = s.props[s.nProps++];
+      memset(&c, 0, sizeof(c));
+      c.type = PR_POST; c.x = cx + sd * 30; c.y = 110; c.z = 17; c.w = 3.6f; c.h = 30;
+      c.col = st; c.col2 = stD;
+      box(cx + sd * 30, 110, 47, 10, 10, 3, goldD, goldD);
+      PropDraw &f = s.props[s.nProps++];
+      memset(&f, 0, sizeof(f));
+      float fl = 0.8f + 0.2f * sinf(app.now() * 0.02f + sd);
+      f.type = PR_BOX; f.x = cx + sd * 30; f.y = 110; f.z = 50; f.w = 6 * fl; f.d = 6 * fl; f.h = 5 * fl;
+      f.col = rgb565(255, 200, 80); f.col2 = rgb565(255, 110, 20);
+    }
+  }
+
+  void drawUnder(Surface &sf, const FrameSnap &s, const CameraRig &cam) override {
+    MazeSnap m;
+    memcpy(&m, s.blob, sizeof(m));
+    for (int r = 0; r < def->nRamp && r < 4; r++) {
+      if (r == 0 && m.bridgeDown) continue;   // the bridge has fallen
+      RampPath rp;
+      memcpy(&rp, &def->ramps[r], sizeof(rp));
+      drawRamp3D(sf, cam, rp.pts, rp.n, rampStyle[r], rampCol[r]);
+    }
   }
 
   // ---------- render thread: the labyrinth ----------
@@ -331,9 +383,13 @@ class LegendTable : public TableKit {
         if ((walls[y][x] & 2) && y < MH - 1) seg(x * CELL, (y + 1) * CELL, (x + 1) * CELL, (y + 1) * CELL);
       }
     mp.buildGrid();
+    // the tilt is a continuous force applied inside every physics sub-step (a field), so even a
+    // gentle lean keeps the marble rolling; before, it was one kick per frame on a ball that
+    // the solver put to sleep a sub-step later, so it never rolled
     mp.gravity = 0;
-    mp.rollDecelFree = 70;      // a heavy marble on stone: it rolls, then settles
-    mazeBall = mp.addBall(CELL * 0.5f, CELL * 0.5f, 4.6f, false);
+    mp.rollDecel = tune.mazeRollDecel;
+    mp.field = mazeField; mp.fieldCtx = this;
+    mazeBall = mp.addBall(CELL * 0.5f, CELL * 0.5f, 4.6f, true);
   }
 
   static float wallDist(const uint8_t (*w)[MW], float px, float py) {
@@ -423,15 +479,16 @@ class LegendTable : public TableKit {
     if (pi.tiltValid) {
       // tilt from where the player held it when the labyrinth opened, in g; a small dead
       // zone so a steady hand rests, then a strong, linear response (a real marble on a tray)
-      float tx = pi.tiltX - neutralX, ty = pi.tiltY - neutralY;
-      auto dz = [](float v) { return v > 0.025f ? v - 0.025f : (v < -0.025f ? v + 0.025f : 0.0f); };
-      gx = clampf(dz(tx), -0.45f, 0.45f) * 1700.0f;
-      gy = clampf(dz(ty), -0.45f, 0.45f) * 1700.0f;
+      float tx = (pi.tiltX - neutralX) * tune.mazeSignX, ty = (pi.tiltY - neutralY) * tune.mazeSignY;
+      float dzv = tune.mazeDeadZone;
+      auto dz = [dzv](float v) { return v > dzv ? v - dzv : (v < -dzv ? v + dzv : 0.0f); };
+      gx = clampf(dz(tx), -0.5f, 0.5f) * tune.mazeTiltAccel;
+      gy = clampf(dz(ty), -0.5f, 0.5f) * tune.mazeTiltAccel;
     } else { gx = (pi.right ? 420.0f : 0) - (pi.left ? 420.0f : 0); gy = (pi.left && pi.right) ? -360.0f : 200.0f; }
     ms.tiltX = clampf(gx / 765.0f, -1, 1); ms.tiltY = clampf(gy / 765.0f, -1, 1);
     if (ms.phase == 0) {
       Ball &b = mp.balls[mazeBall];
-      b.vx += gx * dt; b.vy += gy * dt;
+      mgx = gx; mgy = gy;
       b.sleeping = false;
       mp.step(dt);
       for (int i = 0; i < mp.nEvents; i++)
@@ -469,6 +526,10 @@ class LegendTable : public TableKit {
  public:
   PlayIn lastIn;
   float neutralX = 0, neutralY = 0;
+  float mgx = 0, mgy = 0;
+  static void mazeField(void *ctx, float, float, float &ax, float &ay, float &) {
+    ax = ((LegendTable *)ctx)->mgx; ay = ((LegendTable *)ctx)->mgy;
+  }
   void tick(App &app, float dt, const PlayIn &in) override {
     lastIn = in;
     PlayIn pass = in;

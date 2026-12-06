@@ -40,7 +40,7 @@ class StrikeTable : public TableKit {
     camCfg.cx = 160.0f; camCfg.cy = 114.0f;
     camCfg.minFy = 170.0f; camCfg.maxFy = 330.0f; camCfg.lookAhead = -16.0f;
     dmdR = 1.0f; dmdG = 0.45f; dmdB = 0.1f;
-    app.phys.rollDecelFree = 240.0f;   // fallen pins skid to a stop
+    app.phys.rollDecelFree = tune.pinSkid;   // fallen pins skid to a stop (bowl.pinSkid)
     app.phys.ballBallE = 0.80f;
   }
 
@@ -51,6 +51,7 @@ class StrikeTable : public TableKit {
     nRolls = 0; frame = 0; rollInFrame = 0; gameDone = false;
     memset(rolls, 0, sizeof(rolls));
     memset(pinIdx, -1, sizeof(pinIdx));
+    sweepT = -1; retBall = -1;
     setPins(app, true);
     serveBall(app);
     p.balls[mainBall].kind = BS_BOWL;
@@ -58,10 +59,10 @@ class StrikeTable : public TableKit {
   }
 
   void rules(App &app, float dt) override {
-    (void)dt;
     Physics &p = app.phys;
     // the ball we hand out is always the bowling ball
     if (mainBall >= 0 && p.balls[mainBall].alive) p.balls[mainBall].kind = BS_BOWL;
+    if (sweepT >= 0) { pinsetter(app, dt); return; }
     // pins: knocked when moved off their spot
     for (int i = 0; i < 10; i++) {
       int bi = pinIdx[i];
@@ -80,6 +81,8 @@ class StrikeTable : public TableKit {
         fallAng[i] = atan2f(b.vy, b.vx);
       }
       if (b.y < STRIKE_PIT_Y - 2) { b.alive = false; down[i] = true; }  // into the pit
+      // the pin deck's front edge: a pin never slides back down the lane at the player
+      if (b.y > DECK_FRONT) { b.y = DECK_FRONT; if (b.vy > 0) b.vy = -b.vy * 0.15f; b.vx *= 0.5f; }
     }
     // the roll ends when the bowling ball goes off the back into the pit
     if (mainBall >= 0 && p.balls[mainBall].alive && !p.balls[mainBall].frozen && p.balls[mainBall].y < STRIKE_PIT_Y) {
@@ -107,7 +110,9 @@ class StrikeTable : public TableKit {
       pr.type = PR_PIN;
       pr.a = down[i] ? 1 : 0;
       pr.x = b.x; pr.y = b.y; pr.h = 31.0f; pr.ang = fallAng[i];
+      pr.z = down[i] ? 0 : liftZ;
     }
+    machinery(s);
     snprintf(s.info, sizeof(s.info), "FRAME %d", frame < 10 ? frame + 1 : 10);
     if (gameDone) snprintf(s.info2, sizeof(s.info2), "FINAL");
     else snprintf(s.info2, sizeof(s.info2), "ROLL %d  %d UP", rollInFrame + 1, standing());
@@ -120,6 +125,12 @@ class StrikeTable : public TableKit {
   uint8_t rolls[21];
   int nRolls = 0, frame = 0, rollInFrame = 0, standingAtStart = 10;
   bool gameDone = false;
+  // pinsetter + ball return animation
+  static constexpr float DECK_FRONT = 204.0f;   // front edge of the pin deck
+  static constexpr float RET_X = 215.0f, RET_Y0 = 92.0f;
+  float sweepT = -1, liftZ = 0, sweepY = 204, sweepZ = 40, setterZ = 70, retT = 0;
+  int retBall = -1;
+  bool pendingReset = false;
 
   int standing() const {
     int n = 0;
@@ -137,7 +148,7 @@ class StrikeTable : public TableKit {
       int bi = p.addBall(STRIKE_PINS[i][0], STRIKE_PINS[i][1], PIN_R, false);
       if (bi < 0) continue;
       Ball &b = p.balls[bi];
-      b.mass = 0.55f; b.tag = -1; b.sleeping = true;
+      b.mass = tune.pinMass; b.tag = -1; b.sleeping = true;
       pinIdx[i] = bi;
       down[i] = false;
       fallAng[i] = 0;
@@ -207,15 +218,90 @@ class StrikeTable : public TableKit {
       app.message(l2, "", 1400, 0);
       app.sound(S_JINGLE_SHORT, 0.6f, 60);
     }
-    // pinsetter: sweep fallen pins, re-spot or re-rack
-    setPins(app, resetAll);
-    app.sound(S_METAL, 0.4f, 300);
-    if (gameDone) {
-      app.score = (uint32_t)total();
-      app.gameOver();
-      return;
+    // the pinsetter and the ball return run now, visibly (see pinsetter())
+    pendingReset = resetAll;
+    sweepT = 0; liftZ = 0; sweepY = DECK_FRONT; sweepZ = 40; setterZ = 70;
+    serveAt = 0; dropPending = false;
+    if (!gameDone) {
+      retBall = app.phys.addBall(RET_X, RET_Y0, ballR, true);
+      if (retBall >= 0) { Ball &b = app.phys.balls[retBall]; b.frozen = true; b.kind = BS_BOWL; b.z = b.r + 7; }
+      retT = 0;
     }
-    serveAt = app.now() + 900;
+  }
+
+  // ---- the machine behind the pins, played out where you can see it ----
+  // 0.0-0.5 the setter comes down over the deck, 0.5-0.9 it lifts the standing pins,
+  // 0.9-1.2 the sweep bar drops, 1.2-1.9 it sweeps the fallen wood into the pit,
+  // 1.9-2.2 the bar lifts, 2.2-2.7 the setter sets the pins back down (or a fresh rack).
+  // Meanwhile the ball rides the return rail down the right side to the catch.
+  void pinsetter(App &app, float dt) {
+    Physics &p = app.phys;
+    float t0 = sweepT;
+    sweepT += dt;
+    float t = sweepT;
+    auto seg = [](float t, float a, float b) { return clampf((t - a) / (b - a), 0, 1); };
+    auto ease = [](float u) { return u * u * (3 - 2 * u); };
+    if (t < 0.5f) setterZ = 70 - 37 * ease(seg(t, 0, 0.5f));
+    else if (t < 2.2f) setterZ = 33 + 22 * ease(seg(t, 0.5f, 0.9f));
+    else setterZ = 55 - 22 * ease(seg(t, 2.2f, 2.7f));
+    if (t >= 2.7f) setterZ = 33 + 37 * ease(seg(t, 2.7f, 3.0f));
+    liftZ = setterZ - 33;
+    if (t < 0.5f || t >= 2.7f) liftZ = 0;
+    sweepZ = t < 0.9f ? 40 : (t < 1.2f ? 40 - 40 * ease(seg(t, 0.9f, 1.2f)) : (t < 1.9f ? 0 : 40 * ease(seg(t, 1.9f, 2.2f))));
+    sweepY = t < 1.2f ? DECK_FRONT : (t < 1.9f ? DECK_FRONT - (DECK_FRONT - STRIKE_PIT_Y + 6) * ease(seg(t, 1.2f, 1.9f)) : STRIKE_PIT_Y - 6);
+    if (t0 < 0.5f && t >= 0.5f) app.sound(S_KICKOUT, 0.4f);
+    if (t0 < 1.2f && t >= 1.2f) app.sound(S_WOOD, 0.5f);
+    if (t > 1.2f && t < 1.9f) {   // the bar drags the fallen pins into the pit
+      for (int i = 0; i < 10; i++) {
+        int bi = pinIdx[i];
+        if (bi < 0 || !p.balls[bi].alive || !down[i]) continue;
+        Ball &b = p.balls[bi];
+        if (b.y > sweepY - 7) { b.y = sweepY - 7; b.vx = 0; b.vy = 0; }
+        if (b.y < STRIKE_PIT_Y - 2) b.alive = false;
+      }
+      if (((int)(t * 20)) != ((int)(t0 * 20)) && ((int)(t * 20) % 3) == 0) app.sound(S_CLACK, 0.25f);
+    }
+    if (t0 < 2.2f && t >= 2.2f) { setPins(app, pendingReset); app.sound(S_METAL, 0.4f); }
+    if (t0 < 2.7f && t >= 2.7f) app.sound(S_WOOD, 0.45f);
+    // the ball return
+    if (retBall >= 0 && p.balls[retBall].alive && retT < 1) {
+      retT = fminf(1.0f, retT + dt / 1.7f);
+      Ball &b = p.balls[retBall];
+      float u = retT < 0.85f ? sqr(retT / 0.85f) * 0.97f : 0.97f + 0.03f * sinf((retT - 0.85f) / 0.15f * 3.1416f * 0.5f);
+      b.x = RET_X; b.y = RET_Y0 + (def->serveY - RET_Y0) * u;
+      b.z = b.r + 7 * (1 - seg(retT, 0.85f, 1.0f));
+      app.synth.setRoll(retT < 0.85f ? 300 + 900 * retT : 0, 0, 1);
+      if (retT >= 1) { b.x = def->serveX; b.y = def->serveY; b.z = b.r; app.sound(S_WOOD, 0.6f); app.sound(S_CLACK, 0.4f, 30); }
+    }
+    if (t >= 3.0f) {
+      sweepT = -1;
+      if (gameDone) { app.score = (uint32_t)total(); app.gameOver(); return; }
+      if (retBall >= 0 && p.balls[retBall].alive) {
+        mainBall = retBall; retBall = -1;
+        Ball &b = p.balls[mainBall];
+        b.x = def->serveX; b.y = def->serveY; b.z = b.r; b.frozen = true;
+        dropPending = true;
+      } else serveAt = app.now() + 10;
+    }
+  }
+
+  void machinery(FrameSnap &s) {
+    // the ball return rail, always there along the right side
+    if (s.nProps + 3 >= SNAP_PROPS) return;
+    PropDraw &rail = s.props[s.nProps++];
+    memset(&rail, 0, sizeof(rail));
+    rail.type = PR_BOX; rail.x = RET_X; rail.y = (RET_Y0 + 236) * 0.5f; rail.z = 2;
+    rail.w = 9; rail.d = 236 - RET_Y0; rail.h = 3.5f;
+    rail.col = rgb565(200, 204, 212); rail.col2 = rgb565(120, 124, 132);
+    if (sweepT < 0) return;
+    PropDraw &st = s.props[s.nProps++];
+    memset(&st, 0, sizeof(st));
+    st.type = PR_BOX; st.x = 120; st.y = 138; st.z = setterZ; st.w = 104; st.d = 84; st.h = 7;
+    st.col = rgb565(70, 74, 82); st.col2 = rgb565(40, 42, 48);
+    PropDraw &sw = s.props[s.nProps++];
+    memset(&sw, 0, sizeof(sw));
+    sw.type = PR_BOX; sw.x = 120; sw.y = sweepY; sw.z = sweepZ; sw.w = 168; sw.d = 5; sw.h = 14;
+    sw.col = rgb565(196, 160, 40); sw.col2 = rgb565(120, 96, 20);
   }
 };
 

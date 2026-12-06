@@ -5,13 +5,16 @@
 // spinners, posts and glow rings, all projected through the table camera.
 #include <string.h>
 #include "render.h"
+#include "bossart.h"
 
 // ---------- convex polygon fill (screen space) ----------
+static int s_vpTop = 0;   // rows above this belong to the DMD: props never draw there
 static void fillPoly(Surface &s, const float *xs, const float *ys, int n, uint16_t c, int a) {
   float miny = 1e9f, maxy = -1e9f;
   for (int i = 0; i < n; i++) { if (ys[i] < miny) miny = ys[i]; if (ys[i] > maxy) maxy = ys[i]; }
   int y0 = (int)ceilf(miny - 0.5f), y1 = (int)floorf(maxy - 0.5f);
   if (y0 < s.y0) y0 = s.y0;
+  if (y0 < s_vpTop) y0 = s_vpTop;
   if (y1 > s.y0 + s.h - 1) y1 = s.y0 + s.h - 1;
   for (int y = y0; y <= y1; y++) {
     float yc = y + 0.5f, xl = 1e9f, xr = -1e9f;
@@ -42,6 +45,7 @@ static void thickLine(Surface &s, float ax, float ay, float bx, float by, float 
   float minx = fminf(ax, bx) - r - 1, maxx = fmaxf(ax, bx) + r + 1;
   float miny = fminf(ay, by) - r - 1, maxy = fmaxf(ay, by) + r + 1;
   int ya = clampi((int)miny, s.y0, s.y0 + s.h), yb = clampi((int)ceilf(maxy), s.y0, s.y0 + s.h);
+  if (ya < s_vpTop) ya = s_vpTop;
   int xa = clampi((int)minx, 0, SCR_W), xb = clampi((int)ceilf(maxx), 0, SCR_W);
   float dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy + 1e-6f;
   for (int y = ya; y < yb; y++) {
@@ -135,14 +139,185 @@ static void drawCard(Surface &s, const CameraRig &cam, const PropDraw &p) {
 }
 
 // ---------- bowling pin ----------
+// ---------- pop bumper: chrome base, white skirt, coloured cap that flashes ----------
+// a vertical cylinder seen from above: its outline is the near half of the bottom rim joined
+// to the far half of the top rim; shading bands run down the near face
+static bool cylRing(const CameraRig &cam, float x, float y, float z, float r, float a0, float a1, int n, float *xs, float *ys) {
+  float sc;
+  for (int i = 0; i < n; i++) {
+    float a = a0 + (a1 - a0) * i / (n - 1);
+    if (!proj(cam, x + cosf(a) * r, y + sinf(a) * r, z, xs[i], ys[i], sc)) return false;
+  }
+  return true;
+}
+static void drawCyl(Surface &s, const CameraRig &cam, float x, float y, float z0, float z1, float r, uint16_t col, bool top) {
+  const float PI = 3.14159265f;
+  float xs[20], ys[20];
+  // body: near half of the bottom rim (angles 0..pi run along +y, toward the player) + far half of the top
+  if (!cylRing(cam, x, y, z0, r, 0, PI, 10, xs, ys)) return;
+  if (!cylRing(cam, x, y, z1, r, PI, 2 * PI, 10, xs + 10, ys + 10)) return;
+  fillPoly(s, xs, ys, 20, mul565(col, 120), 256);
+  // lit band (key light from the upper left) and a highlight
+  float bx[8], by[8];
+  const float bands[2][3] = {{0.52f, 0.92f, 215}, {0.66f, 0.76f, 300}};
+  for (int b = 0; b < 2; b++) {
+    float a0 = PI * bands[b][0], a1 = PI * bands[b][1];
+    if (!cylRing(cam, x, y, z0, r * 1.001f, a0, a1, 4, bx, by)) return;
+    if (!cylRing(cam, x, y, z1, r * 1.001f, a1, a0, 4, bx + 4, by + 4)) return;
+    uint16_t c = bands[b][2] > 256 ? blend565(col, 0xFFFF, 90) : mul565(col, (int)bands[b][2]);
+    fillPoly(s, bx, by, 8, c, 256);
+  }
+  if (top) {
+    if (!cylRing(cam, x, y, z1, r, 0, 2 * PI, 16, xs, ys)) return;
+    fillPoly(s, xs, ys, 16, col, 256);
+  }
+}
+static void drawBumper(Surface &s, const CameraRig &cam, const PropDraw &p) {
+  float r = p.w, H = p.h, sx, sy, sc;
+  if (!proj(cam, p.x, p.y, 0, sx, sy, sc)) return;
+  gfx::glow(s, sx + 1.5f * sc, sy + 1.0f * sc, r * 1.5f * sc, r * 0.8f * sc, -0.0f, 0, 0);   // contact shadow
+  float fl = p.a / 255.0f;
+  uint16_t cap = fl > 0 ? blend565(p.col, 0xFFFF, (int)(fl * 200)) : p.col;
+  drawCyl(s, cam, p.x, p.y, 0, 1.6f, r * 1.22f, rgb565(150, 152, 160), true);          // chrome base
+  drawCyl(s, cam, p.x, p.y, 1.6f, H * 0.58f, r * 0.96f, p.col2, false);                 // skirt
+  drawCyl(s, cam, p.x, p.y, H * 0.58f, H * 0.70f, r * 1.08f, rgb565(205, 208, 214), true);   // wafer ring
+  drawCyl(s, cam, p.x, p.y, H * 0.70f, H, r * 0.92f, cap, true);                         // cap
+  float hx, hy, hs;
+  if (proj(cam, p.x - r * 0.35f, p.y - r * 0.3f, H + 0.2f, hx, hy, hs)) gfx::circle(s, hx, hy, r * 0.28f * hs, blend565(cap, 0xFFFF, 150));
+}
+
+// ---------- raised ramps ----------
+void drawRamp3D(Surface &s, const CameraRig &cam, const float (*pts)[3], int n, uint8_t style, uint16_t col) {
+  s_vpTop = cam.vpTop;
+  if (n < 2) return;
+  const int SUB = 4, MAXS = 40;
+  float px[MAXS], py[MAXS], pz[MAXS], nx[MAXS], ny[MAXS];
+  int m = 0;
+  for (int k = 0; k < n - 1 && m < MAXS - 1; k++)
+    for (int j = 0; j < SUB && m < MAXS - 1; j++) {
+      float u = (float)j / SUB;
+      px[m] = pts[k][0] + (pts[k + 1][0] - pts[k][0]) * u;
+      py[m] = pts[k][1] + (pts[k + 1][1] - pts[k][1]) * u;
+      pz[m] = pts[k][2] + (pts[k + 1][2] - pts[k][2]) * u;
+      m++;
+    }
+  px[m] = pts[n - 1][0]; py[m] = pts[n - 1][1]; pz[m] = pts[n - 1][2]; m++;
+  for (int i = 0; i < m; i++) {
+    int a = i > 0 ? i - 1 : 0, b = i < m - 1 ? i + 1 : m - 1;
+    float dx = px[b] - px[a], dy = py[b] - py[a], l = sqrtf(dx * dx + dy * dy) + 1e-4f;
+    nx[i] = -dy / l; ny[i] = dx / l;
+  }
+  auto P = [&](int i, float off, float dz, float &x, float &y, float &sc) {
+    return proj(cam, px[i] + nx[i] * off, py[i] + ny[i] * off, pz[i] + dz, x, y, sc);
+  };
+  float ax, ay, bx, by, sa, sb;
+  // supports: posts from the playfield up to the track where it is off the deck
+  uint16_t postCol = style == 1 ? rgb565(92, 64, 36) : rgb565(70, 72, 80);
+  for (int i = 2; i < m; i += 4) {
+    if (pz[i] < 7) continue;
+    if (!proj(cam, px[i], py[i], 0, ax, ay, sa) || !proj(cam, px[i], py[i], pz[i] - 0.5f, bx, by, sb)) continue;
+    thickLine(s, ax, ay, bx, by, fmaxf(0.6f, 0.9f * sb), postCol);
+  }
+  if (style == 1 || style == 2) {
+    // deck: planks (bridge) or a solid channel
+    const float W = 8.0f;
+    for (int i = 0; i < m - 1; i++) {
+      float xs[4], ys[4], sc;
+      if (!P(i, -W, 0, xs[0], ys[0], sc) || !P(i, W, 0, xs[1], ys[1], sc) || !P(i + 1, W, 0, xs[2], ys[2], sc) || !P(i + 1, -W, 0, xs[3], ys[3], sc)) continue;
+      float slope = (pz[i + 1] - pz[i]);
+      int sh = 200 + (int)clampf(slope * 10.0f, -60, 50);
+      uint16_t c = style == 1 ? mul565(col, (i & 1) ? sh : sh - 34) : mul565(col, sh);
+      fillPoly(s, xs, ys, 4, c, style == 2 ? 215 : 256);
+      if (style == 1) {   // gap between planks
+        float gx, gy, hx, hy;
+        if (P(i + 1, -W, 0.05f, gx, gy, sc) && P(i + 1, W, 0.05f, hx, hy, sc)) thickLine(s, gx, gy, hx, hy, 0.35f, mul565(col, 90));
+      } else {            // side walls
+        float wx[4], wy[4];
+        for (int sd = -1; sd <= 1; sd += 2) {
+          if (!P(i, W * sd, 0, wx[0], wy[0], sc) || !P(i + 1, W * sd, 0, wx[1], wy[1], sc) || !P(i + 1, W * sd, 5, wx[2], wy[2], sc) || !P(i, W * sd, 5, wx[3], wy[3], sc)) continue;
+          fillPoly(s, wx, wy, 4, mul565(col, sd < 0 ? 170 : 120), 230);
+        }
+      }
+    }
+    // rails: rope on the bridge, a lit rim on the channel
+    uint16_t rc = style == 1 ? rgb565(196, 170, 120) : blend565(col, 0xFFFF, 110);
+    for (int sd = -1; sd <= 1; sd += 2)
+      for (int i = 0; i < m - 1; i++) {
+        if (!P(i, (W + 0.5f) * sd, style == 1 ? 6.0f : 5.0f, ax, ay, sa) || !P(i + 1, (W + 0.5f) * sd, style == 1 ? 6.0f : 5.0f, bx, by, sb)) continue;
+        thickLine(s, ax, ay, bx, by, fmaxf(0.45f, 0.5f * sa), rc);
+        if (style == 1 && (i % 3) == 0) {   // rail posts
+          float cx2, cy2, sc2;
+          if (P(i, (W + 0.5f) * sd, 0, cx2, cy2, sc2)) thickLine(s, cx2, cy2, ax, ay, fmaxf(0.5f, 0.6f * sa), postCol);
+        }
+      }
+    return;
+  }
+  // wireform: two bottom rails the ball rides on, two upper side rails, hoops tying them together
+  uint16_t steel = rgb565(176, 182, 194), steelHi = rgb565(236, 240, 248), steelLo = rgb565(96, 100, 110);
+  const float rails[4][2] = {{-3.6f, 0}, {3.6f, 0}, {-7.2f, 5.5f}, {7.2f, 5.5f}};
+  for (int i = 0; i < m - 1; i++) {
+    for (int k = 0; k < 4; k++) {
+      if (!P(i, rails[k][0], rails[k][1], ax, ay, sa) || !P(i + 1, rails[k][0], rails[k][1], bx, by, sb)) continue;
+      float rr = fmaxf(0.5f, 0.55f * sa);
+      thickLine(s, ax, ay + rr * 0.4f, bx, by + rr * 0.4f, rr, steelLo);
+      thickLine(s, ax, ay, bx, by, rr * 0.75f, steel);
+      thickLine(s, ax, ay - rr * 0.35f, bx, by - rr * 0.35f, rr * 0.3f, steelHi);
+    }
+    if ((i % 2) == 0) {   // a hoop
+      float hx[4], hy[4], hs;
+      bool ok = P(i, -7.2f, 5.5f, hx[0], hy[0], hs) && P(i, -3.6f, -0.6f, hx[1], hy[1], hs) && P(i, 3.6f, -0.6f, hx[2], hy[2], hs) && P(i, 7.2f, 5.5f, hx[3], hy[3], hs);
+      if (ok) for (int k = 0; k < 3; k++) thickLine(s, hx[k], hy[k], hx[k + 1], hy[k + 1], fmaxf(0.4f, 0.4f * hs), steel);
+    }
+  }
+}
+
+// ---------- boss artwork: an image standing on the table, leaning back a little ----------
+// a = which boss, b = hit flash (0..255), c = 1 mirrored; x,y = foot of the image (centre),
+// w = width, h = height (world px), d = how far the top leans back up the table
+static void drawSprite(Surface &s, const CameraRig &cam, const PropDraw &p) {
+  const BossArt &art = bossArt(p.a);
+  float bl[2], br[2], tl[2], tr[2], sc;
+  float hw = p.w * 0.5f;
+  if (!proj(cam, p.x - hw, p.y, 0, bl[0], bl[1], sc) || !proj(cam, p.x + hw, p.y, 0, br[0], br[1], sc)) return;
+  if (!proj(cam, p.x - hw, p.y - p.d, p.h, tl[0], tl[1], sc) || !proj(cam, p.x + hw, p.y - p.d, p.h, tr[0], tr[1], sc)) return;
+  float fx, fy, fs;
+  if (proj(cam, p.x, p.y - p.d * 0.3f, 0, fx, fy, fs)) gfx::glow(s, fx, fy, hw * 1.1f * fs, hw * 0.45f * fs, -0.0f, 0, 0);
+  float top = fminf(tl[1], tr[1]), bot = fmaxf(bl[1], br[1]);
+  int y0 = (int)ceilf(top), y1 = (int)floorf(bot);
+  if (y0 < s.y0) y0 = s.y0;
+  if (y0 < cam.vpTop) y0 = cam.vpTop;
+  if (y1 > s.y0 + s.h - 1) y1 = s.y0 + s.h - 1;
+  const int W = art.w, H = art.h;
+  for (int y = y0; y <= y1; y++) {
+    float fl = (y + 0.5f - tl[1]) / (bl[1] - tl[1] + 1e-4f), fr = (y + 0.5f - tr[1]) / (br[1] - tr[1] + 1e-4f);
+    if (fl < 0 || fl > 1 || fr < 0 || fr > 1) continue;
+    float xl = tl[0] + (bl[0] - tl[0]) * fl, xr = tr[0] + (br[0] - tr[0]) * fr;
+    int iy = (int)(((fl + fr) * 0.5f) * (H - 1) + 0.5f);
+    if (iy < 0 || iy >= H) continue;
+    const uint8_t *row = art.px + iy * W;
+    uint16_t *dst = s.px + (y - s.y0) * SCR_W;
+    int xa = clampi((int)ceilf(xl), 0, SCR_W - 1), xb = clampi((int)floorf(xr), 0, SCR_W - 1);
+    float du = (W - 1) / (xr - xl + 1e-4f);
+    for (int x = xa; x <= xb; x++) {
+      int ix = (int)((x + 0.5f - xl) * du + 0.5f);
+      if (p.c) ix = W - 1 - ix;
+      if (ix < 0 || ix >= W) continue;
+      uint8_t k = row[ix];
+      if (!k) continue;
+      uint16_t c = art.pal[k];
+      dst[x] = p.b ? blend565(c, 0xFFFF, p.b) : c;
+    }
+  }
+}
+
 static void drawPin(Surface &s, const CameraRig &cam, const PropDraw &p) {
   float sx, sy, sc;
   if (p.a == 0) {
     // standing: profile along height, shaded like a turned maple pin
     float tx, ty, tsc;
     const float H = p.h > 0 ? p.h : 15.0f;
-    if (!proj(cam, p.x, p.y, 0, sx, sy, sc)) return;
-    if (!proj(cam, p.x, p.y, H, tx, ty, tsc)) return;
+    if (!proj(cam, p.x, p.y, p.z, sx, sy, sc)) return;
+    if (!proj(cam, p.x, p.y, H + p.z, tx, ty, tsc)) return;
     float hgt = sy - ty;
     const float PS = H / 20.0f;   // the profile below is drawn for a 20 px pin
     // contact shadow
@@ -222,6 +397,7 @@ static void drawPix(Surface &s, const CameraRig &cam, const PropDraw &p) {
 }
 
 void drawProp(Surface &s, const CameraRig &cam, const PropDraw &p) {
+  s_vpTop = cam.vpTop;
   switch (p.type) {
     case PR_BOX: drawBox(s, cam, p); break;
     case PR_CARD: drawCard(s, cam, p); break;
@@ -255,10 +431,12 @@ void drawProp(Surface &s, const CameraRig &cam, const PropDraw &p) {
     }
     case PR_RING: drawRingGlow(s, cam, p.x, p.y, p.w, ((p.col >> 11) & 31) / 31.0f, ((p.col >> 5) & 63) / 63.0f, (p.col & 31) / 31.0f, p.h); break;
     case PR_GLOW: drawLampGlow(s, cam, p.x, p.y, p.w, ((p.col >> 11) & 31) / 31.0f, ((p.col >> 5) & 63) / 63.0f, (p.col & 31) / 31.0f, p.h); break;
+    case PR_BUMPER: drawBumper(s, cam, p); break;
+    case PR_SPRITE: drawSprite(s, cam, p); break;
     case PR_POST: {
       float ax, ay, bx, by, sc, sc2;
-      if (!proj(cam, p.x, p.y, 0, ax, ay, sc)) return;
-      if (!proj(cam, p.x, p.y, p.h, bx, by, sc2)) return;
+      if (!proj(cam, p.x, p.y, p.z, ax, ay, sc)) return;
+      if (!proj(cam, p.x, p.y, p.z + p.h, bx, by, sc2)) return;
       // a shaded cylinder: body, a soft key-light band on the left, the shadow side on the right
       float w0 = p.w * sc, w1 = p.w * sc2;
       thickLine(s, ax, ay, bx, by, (w0 + w1) * 0.5f, mul565(p.col, 150));

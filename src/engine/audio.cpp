@@ -1,6 +1,7 @@
 #if defined(ARDUINO)
 #pragma GCC optimize("O2")
 #endif
+#include <stdlib.h>
 #include "audio.h"
 #include <math.h>
 #include <stdio.h>
@@ -184,10 +185,16 @@ static TableVoice g_voice[9] = {TV_PLYWOOD, TV_SLATE, TV_ARCADE, TV_GREEN, TV_LA
 static const char *VOICE_NAME[9] = {"emchime", "pool", "arcade", "golf", "bowling", "poker", "blackjack", "legend", "tower"};
 
 int audioTuneKeys(TuneKey *out, int max) {
-  static char names[9 * 24 + I_COUNT * 18][40];
+  // The key names live on the heap, not in static RAM: 14 KB of fixed DRAM pushed the Core2 link
+  // over its DRAM limit. On the device a block this size comes from PSRAM. Only allocated when
+  // the names are actually wanted (the counting pass passes out = nullptr).
+  enum { NAME_SLOTS = 9 * 24 + I_COUNT * 18 };
+  static char (*names)[40] = nullptr;
+  if (out && !names) names = (char (*)[40])malloc(sizeof(char[40]) * NAME_SLOTS);
+  if (out && !names) return 0;
   int n = 0, nn = 0;
   auto add = [&](const char *a, const char *b, float *f, int8_t *i8, uint8_t *u8, uint16_t *u16, float lo, float hi) {
-    if (out && n < max) {
+    if (out && n < max && nn < NAME_SLOTS) {
       snprintf(names[nn], sizeof(names[nn]), "%s.%s", a, b);
       out[n] = {names[nn], f, i8, u8, u16, lo, hi, ""};
     }
